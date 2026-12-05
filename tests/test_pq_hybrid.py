@@ -477,9 +477,7 @@ def test_hybrid_holder_signs_v2_and_checks_hybrid_issuer_receipts(
         signer,
         HolderPolicy(
             issuer_public_keys={},
-            issuer_public_keyrings={
-                issuer: {"issuer-hybrid": active_pub}
-            },
+            issuer_public_keyrings={issuer: {"issuer-hybrid": active_pub}},
             allowed_audiences=frozenset({"service.example"}),
         ),
     )
