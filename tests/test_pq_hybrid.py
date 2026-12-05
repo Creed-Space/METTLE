@@ -471,12 +471,14 @@ def test_hybrid_holder_signs_v2_and_checks_hybrid_issuer_receipts(
 ) -> None:
     signer = EphemeralHybridSigner(mldsa65_seed=b"\x03" * 32)
     issuer = "https://mettle.creed.space"
+    active_pub = issuer_signing.get_active_public_key()
+    assert active_pub is not None
     holder = PresenceHolder(
         signer,
         HolderPolicy(
             issuer_public_keys={},
             issuer_public_keyrings={
-                issuer: {"issuer-hybrid": issuer_signing.get_active_public_key()}
+                issuer: {"issuer-hybrid": active_pub}
             },
             allowed_audiences=frozenset({"service.example"}),
         ),
