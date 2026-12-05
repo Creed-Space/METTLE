@@ -104,7 +104,24 @@ class Settings(BaseSettings):
     )
     vcp_verifying_keys: str = Field(
         default="",
-        description="JSON object of retired key IDs to Ed25519 public PEM values",
+        description="JSON object of verify-only key IDs to Ed25519 public PEM or ed25519+mldsa65 hybrid key values",
+    )
+    vcp_mldsa_signing_seed: str = Field(
+        default="",
+        repr=False,
+        description=(
+            "Optional 32-byte ML-DSA-65 seed (64 hex characters). When set, the "
+            "active issuer key becomes Ed25519+ML-DSA-65 hybrid."
+        ),
+    )
+    vcp_hybrid_signing_key_id: str = Field(
+        default="",
+        pattern=r"^(|[A-Za-z0-9][A-Za-z0-9._:-]{0,127})$",
+        description="Key ID of the hybrid issuer key; must differ from the Ed25519 key ID.",
+    )
+    vcp_require_pq: bool = Field(
+        default=False,
+        description="Refuse Ed25519-only issuer keys when verifying credentials.",
     )
 
     # Database

@@ -22,6 +22,62 @@ const STATUS_POINTER = {
   endpoint: 'https://mettle.sh/api/mettle/credentials/status',
   method: 'POST',
 };
+// Ed25519+ML-DSA-65 hybrid (creed-hybrid-sig-v1): key 32+1952 bytes, signature
+// 64+3309 bytes, both halves must verify. Needs a Node.js with ML-DSA support;
+// elsewhere hybrid verification fails closed.
+const HYBRID_TAG = 'ed25519+mldsa65:';
+const HYBRID_PUBLIC_KEY_LENGTH = 1984;
+const HYBRID_SIGNATURE_LENGTH = 3373;
+
+function verifyHybrid(publicKey, message, signature) {
+  if (publicKey.length !== HYBRID_PUBLIC_KEY_LENGTH
+      || signature.length !== HYBRID_SIGNATURE_LENGTH) return false;
+  try {
+    const classical = crypto.createPublicKey({
+      format: 'jwk',
+      key: { kty: 'OKP', crv: 'Ed25519', x: publicKey.subarray(0, 32).toString('base64url') },
+    });
+    const postQuantum = crypto.createPublicKey({
+      format: 'raw-public',
+      asymmetricKeyType: 'ml-dsa-65',
+      key: publicKey.subarray(32),
+    });
+    const classicalValid = crypto.verify(null, message, classical, signature.subarray(0, 64));
+    const postQuantumValid = crypto.verify(null, message, postQuantum, signature.subarray(64));
+    return classicalValid && postQuantumValid;
+  } catch {
+    return false;
+  }
+}
+
+function strictBase64(text) {
+  if (typeof text !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(text)
+      || text.length % 4 !== 0) return null;
+  return Buffer.from(text, 'base64');
+}
+
+// The trusted key's algorithm selects the suite: an Ed25519 PEM accepts only
+// "ed25519:" signatures and a tagged hybrid key only "ed25519+mldsa65:" ones.
+function verifyTaggedSignature(publicKey, message, encodedSignature) {
+  if (typeof publicKey !== 'string' || typeof encodedSignature !== 'string') return false;
+  if (publicKey.startsWith(HYBRID_TAG)) {
+    if (!encodedSignature.startsWith(HYBRID_TAG)) return false;
+    const key = strictBase64(publicKey.slice(HYBRID_TAG.length));
+    const signature = strictBase64(encodedSignature.slice(HYBRID_TAG.length));
+    return key !== null && signature !== null && verifyHybrid(key, message, signature);
+  }
+  if (!encodedSignature.startsWith('ed25519:')) return false;
+  try {
+    return crypto.verify(
+      null,
+      message,
+      crypto.createPublicKey(publicKey),
+      Buffer.from(encodedSignature.slice('ed25519:'.length), 'base64'),
+    );
+  } catch {
+    return false;
+  }
+}
 
 function normalize(value) {
   if (Array.isArray(value)) return value.map(normalize);
@@ -122,20 +178,10 @@ function verifyStatus(statusReceipt, keyring, credentialJti, verificationTime) {
       || expiresAt + CLOCK_SKEW_MS <= now) return false;
   const publicKey = keyring[statusReceipt.auditor_key_id];
   const encodedSignature = statusReceipt.signature;
-  if (!publicKey || typeof encodedSignature !== 'string'
-      || !encodedSignature.startsWith('ed25519:')) return false;
+  if (!publicKey || typeof encodedSignature !== 'string') return false;
   const unsigned = { ...statusReceipt };
   delete unsigned.signature;
-  try {
-    return crypto.verify(
-      null,
-      canonicalBytes(unsigned),
-      crypto.createPublicKey(publicKey),
-      Buffer.from(encodedSignature.slice('ed25519:'.length), 'base64'),
-    );
-  } catch {
-    return false;
-  }
+  return verifyTaggedSignature(publicKey, canonicalBytes(unsigned), encodedSignature);
 }
 
 function verifyCredential(attestation, statusReceipt, keyring, verificationTime) {
@@ -175,21 +221,12 @@ function verifyCredential(attestation, statusReceipt, keyring, verificationTime)
       || expiresAt + CLOCK_SKEW_MS <= now) return false;
   const publicKey = keyring[attestation.auditor_key_id];
   const encodedSignature = attestation.signature;
-  if (!publicKey || typeof encodedSignature !== 'string'
-      || !encodedSignature.startsWith('ed25519:')) return false;
+  if (!publicKey || typeof encodedSignature !== 'string') return false;
   const unsigned = { ...attestation };
   delete unsigned.signature;
-  let signatureValid;
-  try {
-    signatureValid = crypto.verify(
-      null,
-      canonicalBytes(unsigned),
-      crypto.createPublicKey(publicKey),
-      Buffer.from(encodedSignature.slice('ed25519:'.length), 'base64'),
-    );
-  } catch {
-    return false;
-  }
+  const signatureValid = verifyTaggedSignature(
+    publicKey, canonicalBytes(unsigned), encodedSignature,
+  );
   return signatureValid
     && verifyStatus(statusReceipt, keyring, metadata.jti, verificationTime);
 }
@@ -209,8 +246,26 @@ function main() {
     }
   }
   console.log(`Verified ${fixture.cases.length} JavaScript compatibility cases`);
+  const vectorPath = path.join(__dirname, '..', 'fixtures', 'pq', 'hybrid_sig_vectors.json');
+  if (fs.existsSync(vectorPath)) {
+    const vectors = JSON.parse(fs.readFileSync(vectorPath, 'utf8'));
+    const all = [...vectors.vectors, ...vectors.negative];
+    for (const [index, vector] of all.entries()) {
+      const actual = verifyHybrid(
+        Buffer.from(vector.public_key_hex, 'hex'),
+        Buffer.from(vector.message_hex, 'hex'),
+        Buffer.from(vector.signature_hex, 'hex'),
+      );
+      if (actual !== vector.valid) {
+        throw new Error(`hybrid vector ${vector.case || index}: expected ${vector.valid}, got ${actual}`);
+      }
+    }
+    console.log(`Verified ${all.length} Ed25519+ML-DSA-65 hybrid vectors`);
+  }
 }
 
 if (require.main === module) main();
 
-module.exports = { canonicalBytes, verifyCredential, verifyStatus };
+module.exports = {
+  canonicalBytes, verifyCredential, verifyHybrid, verifyStatus, verifyTaggedSignature,
+};

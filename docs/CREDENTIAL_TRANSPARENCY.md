@@ -74,6 +74,38 @@ named production key. The public endpoint, deployed SHA, provider configuration,
 and independently computed fingerprint must agree before that row can be marked
 active.
 
+## Post-quantum hybrid issuer key
+
+Status: implemented and off by default. Setting
+`METTLE_VCP_MLDSA_SIGNING_SEED` (a 32-byte ML-DSA-65 seed as 64 hex characters)
+with `METTLE_VCP_HYBRID_SIGNING_KEY_ID` (a new ID, different from
+`METTLE_VCP_SIGNING_KEY_ID`) makes the active issuer key the Ed25519+ML-DSA-65
+hybrid of the Ed25519 key and that seed.
+
+* Credentials, status receipts and Presence state receipts are then signed
+  `ed25519+mldsa65:<base64>` over the same bytes: the 64-byte Ed25519 signature
+  followed by the 3309-byte ML-DSA-65 signature (pure, empty context). Both
+  halves must verify.
+* `/.well-known/vcp-keys` lists every key with its `algorithm`. A hybrid entry
+  carries `public_key` (`ed25519+mldsa65:<base64>` of 1984 bytes) and
+  `public_key_pem: null`. The Ed25519 key stays listed as `verify-only` so
+  credentials it signed keep verifying.
+* A hybrid key accepts only hybrid signatures and an Ed25519 key only Ed25519
+  signatures. `METTLE_VCP_VERIFYING_KEYS` accepts either kind of value.
+* `METTLE_VCP_REQUIRE_PQ=true` makes this issuer's verifiers refuse Ed25519-only
+  keys. Leave it off until every credential signed by an Ed25519 key has expired.
+* With no seed configured, every signature, receipt and keyring entry is
+  byte-identical to the Ed25519-only issuer.
+
+`examples/verify_credential_fixture.js` verifies hybrid signatures on a Node.js
+with ML-DSA support and checks `fixtures/pq/hybrid_sig_vectors.json`. The Rust
+reference verifier still accepts only `ed25519:` signatures and rejects hybrid
+credentials.
+
+Working if: with the seed set, an independent verifier accepts a hybrid
+credential, rejects it when either half is altered, and still accepts an
+unexpired credential signed by the verify-only Ed25519 key.
+
 ## Rotation and emergency revocation
 
 1. Generate the new Ed25519 key outside the repository and store the private key

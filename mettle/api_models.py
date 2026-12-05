@@ -13,6 +13,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from mettle.pq import HYBRID_SIGNATURE_B64_LEN
+
 
 class SessionStatus(str, enum.Enum):
     """Session state machine states."""
@@ -141,7 +143,12 @@ class PresenceRegistration(BaseModel):
     public_key_pem: str = Field(
         min_length=1,
         max_length=8192,
-        description="Ed25519 public key used for session and presentation proofs",
+        description=(
+            "Holder public key for session and presentation proofs: an Ed25519 "
+            "SubjectPublicKeyInfo PEM (mettle-presence-v1) or an "
+            "ed25519+mldsa65:<base64> Ed25519+ML-DSA-65 hybrid key "
+            "(mettle-presence-v2)"
+        ),
     )
     audience: str = Field(
         min_length=1,
@@ -164,8 +171,11 @@ class PresenceProof(BaseModel):
     previous_transcript_hash: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
     signature: str = Field(
         min_length=80,
-        max_length=128,
-        description="Base64 Ed25519 signature",
+        max_length=HYBRID_SIGNATURE_B64_LEN,
+        description=(
+            "Base64 holder signature: 64-byte Ed25519 for mettle-presence-v1, "
+            "3373-byte Ed25519+ML-DSA-65 for mettle-presence-v2"
+        ),
     )
 
 
@@ -173,14 +183,14 @@ class PresenceStateReceipt(BaseModel):
     """Issuer signature authenticating one exact public Presence state."""
 
     key_id: str = Field(min_length=1, max_length=256)
-    algorithm: Literal["Ed25519"] = "Ed25519"
-    signature: str = Field(min_length=80, max_length=128)
+    algorithm: Literal["Ed25519", "Ed25519+ML-DSA-65"] = "Ed25519"
+    signature: str = Field(min_length=80, max_length=HYBRID_SIGNATURE_B64_LEN)
 
 
 class PresenceState(BaseModel):
     """Client-safe state required to sign the next Presence submission."""
 
-    protocol: Literal["mettle-presence-v1"] = "mettle-presence-v1"
+    protocol: Literal["mettle-presence-v1", "mettle-presence-v2"] = "mettle-presence-v1"
     key_fingerprint: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
     audience: str
     nonce: str | None
@@ -354,7 +364,7 @@ class PresentationVerifyRequest(BaseModel):
 
     challenge_id: str = Field(min_length=32, max_length=256)
     attestation: dict[str, Any]
-    holder_signature: str = Field(min_length=80, max_length=128)
+    holder_signature: str = Field(min_length=80, max_length=HYBRID_SIGNATURE_B64_LEN)
 
     @field_validator("attestation")
     @classmethod

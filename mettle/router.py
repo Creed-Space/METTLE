@@ -796,8 +796,10 @@ async def verify_credential_presentation(
 async def get_vcp_keys() -> dict:
     """Return the issuer's public verification keys.
 
-    Lists the active Ed25519 issuer key and any verify-only rotation keys, so a
-    relying party can check a VCP credential's signature offline.
+    Lists the active issuer key (Ed25519, or Ed25519+ML-DSA-65 hybrid when a
+    post-quantum key is configured) and any verify-only rotation keys, each with
+    its algorithm, so a relying party can check a VCP credential's signature
+    offline.
     """
     try:
         from mettle.signing import get_public_key_info

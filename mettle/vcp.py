@@ -346,10 +346,10 @@ def build_mettle_attestation(
     signature = None
     if credential_eligible:
         try:
-            from mettle.signing import is_available, sign_attestation
+            from mettle.signing import is_available, sign_attestation_tagged
 
             if is_available():
-                signature = f"ed25519:{sign_attestation(_canonical_bytes(attestation))}"
+                signature = sign_attestation_tagged(_canonical_bytes(attestation))
         except (ImportError, RuntimeError):
             logger.warning("METTLE credential signing unavailable", exc_info=True)
     if credential_eligible and signature is None:
@@ -422,7 +422,7 @@ def _verify_mettle_attestation_impl(
         if not isinstance(proof, dict):
             return False
         try:
-            from mettle.presence import key_fingerprint
+            from mettle.presence import key_fingerprint, key_protocol
 
             timing = proof.get("server_timing")
             continuity = proof.get("continuity")
@@ -523,8 +523,8 @@ def _verify_mettle_attestation_impl(
                 and re.fullmatch(r"[0-9a-f]{32}", metadata["jti"]) is not None
                 and isinstance(metadata.get("audience"), str)
                 and bool(metadata["audience"])
-                and proof.get("protocol") == "mettle-presence-v1"
                 and isinstance(proof.get("public_key_pem"), str)
+                and proof.get("protocol") == key_protocol(proof["public_key_pem"])
                 and key_fingerprint(proof["public_key_pem"])
                 == proof.get("key_fingerprint")
                 and isinstance(proof.get("transcript_hash"), str)
@@ -544,7 +544,9 @@ def _verify_mettle_attestation_impl(
     if attestation.get("content_hash") != expected_hash:
         return False
     signature = attestation.get("signature")
-    if not isinstance(signature, str) or not signature.startswith("ed25519:"):
+    if not isinstance(signature, str) or not signature.startswith(
+        ("ed25519:", "ed25519+mldsa65:")
+    ):
         return False
     try:
         reviewed_at = datetime.fromisoformat(str(attestation["reviewed_at"]))
@@ -561,12 +563,12 @@ def _verify_mettle_attestation_impl(
 
     unsigned = dict(attestation)
     unsigned.pop("signature", None)
-    from mettle.signing import verify_signature
+    from mettle.signing import verify_tagged_signature
 
-    return verify_signature(
+    return verify_tagged_signature(
         public_key_pem,
         _canonical_bytes(unsigned),
-        signature.removeprefix("ed25519:"),
+        signature,
     )
 
 
@@ -647,11 +649,11 @@ def build_credential_status_receipt(
             observed + timedelta(seconds=CREDENTIAL_STATUS_TTL_SECONDS)
         ).isoformat(),
     }
-    from mettle.signing import is_available, sign_attestation
+    from mettle.signing import is_available, sign_attestation_tagged
 
     if not is_available():
         raise RuntimeError("METTLE credential status signing is unavailable")
-    receipt["signature"] = f"ed25519:{sign_attestation(_canonical_bytes(receipt))}"
+    receipt["signature"] = sign_attestation_tagged(_canonical_bytes(receipt))
     return receipt
 
 
@@ -686,7 +688,7 @@ def verify_credential_status_receipt(
         or not isinstance(key_id, str)
         or key_id not in keyring
         or not isinstance(signature, str)
-        or not signature.startswith("ed25519:")
+        or not signature.startswith(("ed25519:", "ed25519+mldsa65:"))
     ):
         return False
     try:
@@ -706,12 +708,12 @@ def verify_credential_status_receipt(
         return False
     unsigned = dict(receipt)
     unsigned.pop("signature")
-    from mettle.signing import verify_signature
+    from mettle.signing import verify_tagged_signature
 
-    return verify_signature(
+    return verify_tagged_signature(
         keyring[key_id],
         _canonical_bytes(unsigned),
-        signature.removeprefix("ed25519:"),
+        signature,
     )
 
 

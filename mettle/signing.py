@@ -3,6 +3,17 @@
 Loads a signing key from METTLE_VCP_SIGNING_KEY env var (PEM format)
 or generates an ephemeral key pair in dev mode.
 
+Post-quantum (Ed25519+ML-DSA-65 hybrid) issuance is key-gated. When
+METTLE_VCP_MLDSA_SIGNING_SEED holds a 32-byte ML-DSA-65 seed (64 hex characters),
+the active issuer key becomes the hybrid of the Ed25519 key and that seed, under
+its own METTLE_VCP_HYBRID_SIGNING_KEY_ID (which must differ from the Ed25519 key
+ID). The Ed25519 key then stays published as a verify-only key so credentials it
+signed keep verifying. Hybrid signatures are tagged ``ed25519+mldsa65:`` and both
+halves must verify. METTLE_VCP_VERIFYING_KEYS values may be Ed25519 PEM or tagged
+``ed25519+mldsa65:<base64>`` hybrid public keys. METTLE_VCP_REQUIRE_PQ=true makes
+issuer verification refuse Ed25519-only keys. With no seed configured, every
+output is byte-identical to the Ed25519-only issuer.
+
 Requires: pip install cryptography
 """
 
@@ -16,6 +27,16 @@ import os
 import re
 from typing import Any
 
+from mettle.pq import (
+    HYBRID_ALGORITHM,
+    HYBRID_PREFIX,
+    HYBRID_SIGNATURE_LEN,
+    HybridPrivateKey,
+    decode_hybrid_public_key,
+    is_hybrid_key,
+    load_mldsa65_seed,
+    verify_hybrid,
+)
 from mettle.protocol import (
     SUPPORTED_CREDENTIAL_SCHEMA_VERSIONS,
     SUPPORTED_SUITE_POLICY_VERSIONS,
@@ -28,6 +49,9 @@ _private_key: Any = None
 _public_key: Any = None
 _key_id: str = "mettle-vcp-v1"
 _initialized: bool = False
+# Hybrid (Ed25519+ML-DSA-65) issuer state; None unless a seed is configured.
+_hybrid_private_key: Any = None
+_ed25519_key_id: str | None = None
 KEY_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 
 
@@ -40,10 +64,13 @@ def init_signing() -> bool:
         True if signing is available, False otherwise.
     """
     global _private_key, _public_key, _key_id, _initialized
+    global _hybrid_private_key, _ed25519_key_id
 
     _private_key = None
     _public_key = None
     _key_id = "mettle-vcp-v1"
+    _hybrid_private_key = None
+    _ed25519_key_id = None
 
     try:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -109,8 +136,92 @@ def init_signing() -> bool:
             "Generated ephemeral Ed25519 key for VCP attestation signing (dev mode)"
         )
 
+    if not _init_hybrid():
+        _private_key = None
+        _public_key = None
+        _initialized = True
+        return False
     _initialized = True
     return True
+
+
+def _hybrid_setting(name: str, env_name: str) -> str:
+    value = os.environ.get(env_name, "")
+    if value:
+        return value
+    try:
+        from mettle.app_config import settings
+
+        return str(getattr(settings, name, "") or "")
+    except Exception as settings_error:
+        logger.debug("Mettle hybrid signing settings unavailable: %s", settings_error)
+        return ""
+
+
+def _init_hybrid() -> bool:
+    """Activate the hybrid issuer key when, and only when, a seed is configured."""
+    global _hybrid_private_key, _ed25519_key_id, _key_id
+
+    seed_hex = _hybrid_setting(
+        "vcp_mldsa_signing_seed", "METTLE_VCP_MLDSA_SIGNING_SEED"
+    )
+    if not seed_hex:
+        return True
+    hybrid_key_id = _hybrid_setting(
+        "vcp_hybrid_signing_key_id", "METTLE_VCP_HYBRID_SIGNING_KEY_ID"
+    )
+    if (
+        not hybrid_key_id
+        or KEY_ID_PATTERN.fullmatch(hybrid_key_id) is None
+        or hybrid_key_id == _key_id
+    ):
+        logger.error(
+            "METTLE_VCP_HYBRID_SIGNING_KEY_ID must be a valid key ID that differs "
+            "from METTLE_VCP_SIGNING_KEY_ID"
+        )
+        return False
+    try:
+        _hybrid_private_key = HybridPrivateKey(
+            _private_key, load_mldsa65_seed(seed_hex)
+        )
+    except Exception:
+        logger.error("Failed to load METTLE_VCP_MLDSA_SIGNING_SEED", exc_info=False)
+        _hybrid_private_key = None
+        return False
+    _ed25519_key_id = _key_id
+    _key_id = hybrid_key_id
+    logger.info("Hybrid Ed25519+ML-DSA-65 VCP issuer key active")
+    return True
+
+
+def is_hybrid_active() -> bool:
+    """Return True when the active issuer key is Ed25519+ML-DSA-65."""
+    if not _initialized:
+        init_signing()
+    return _hybrid_private_key is not None
+
+
+def active_algorithm() -> str:
+    """Algorithm name of the active issuer key."""
+    return HYBRID_ALGORITHM if is_hybrid_active() else "Ed25519"
+
+
+def signature_prefix() -> str:
+    """Tag that prefixes the active issuer's credential signatures."""
+    return HYBRID_PREFIX if is_hybrid_active() else "ed25519"
+
+
+def require_pq_enabled() -> bool:
+    """Return True when issuer verification must refuse Ed25519-only keys."""
+    value = os.environ.get("METTLE_VCP_REQUIRE_PQ", "")
+    if not value:
+        try:
+            from mettle.app_config import settings
+
+            return bool(getattr(settings, "vcp_require_pq", False))
+        except Exception:
+            return False
+    return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
 def sign_attestation(data: bytes) -> str:
@@ -131,8 +242,17 @@ def sign_attestation(data: bytes) -> str:
     if _private_key is None:
         raise RuntimeError("VCP attestation signing not available")
 
-    signature = _private_key.sign(data)
+    if _hybrid_private_key is not None:
+        signature = _hybrid_private_key.sign(data)
+    else:
+        signature = _private_key.sign(data)
     return base64.b64encode(signature).decode("ascii")
+
+
+def sign_attestation_tagged(data: bytes) -> str:
+    """Sign data and return ``<prefix>:<base64>`` for the active issuer key."""
+    signature = sign_attestation(data)
+    return f"{signature_prefix()}:{signature}"
 
 
 def get_public_key_pem() -> str | None:
@@ -159,6 +279,33 @@ def get_public_key_pem() -> str | None:
     return pem
 
 
+def get_active_public_key() -> str | None:
+    """Return the active issuer key: Ed25519 PEM or tagged hybrid key."""
+    if not _initialized:
+        init_signing()
+    if _hybrid_private_key is not None:
+        return str(_hybrid_private_key.public_key_tagged())
+    return get_public_key_pem()
+
+
+def _key_entry(key_id: str, public_key: str) -> dict[str, Any]:
+    status_value = "active" if key_id == _key_id else "verify-only"
+    if is_hybrid_key(public_key):
+        return {
+            "key_id": key_id,
+            "algorithm": HYBRID_ALGORITHM,
+            "public_key": public_key,
+            "public_key_pem": None,
+            "status": status_value,
+        }
+    return {
+        "key_id": key_id,
+        "algorithm": "Ed25519",
+        "public_key_pem": public_key,
+        "status": status_value,
+    }
+
+
 def get_public_key_info() -> dict[str, Any]:
     """Get public key info for the .well-known endpoint.
 
@@ -167,6 +314,22 @@ def get_public_key_info() -> dict[str, Any]:
     """
     pem = get_public_key_pem()
     keyring = get_public_keyring()
+    if _hybrid_private_key is not None:
+        active_key = get_active_public_key()
+        return {
+            "key_id": _key_id,
+            "algorithm": HYBRID_ALGORITHM,
+            "public_key": active_key,
+            "public_key_pem": None,
+            "available": active_key is not None,
+            "status": "active" if active_key is not None else "unavailable",
+            "credential_schema_versions": sorted(SUPPORTED_CREDENTIAL_SCHEMA_VERSIONS),
+            "suite_policy_versions": sorted(SUPPORTED_SUITE_POLICY_VERSIONS),
+            "keys": [
+                _key_entry(key_id, public_key)
+                for key_id, public_key in sorted(keyring.items())
+            ],
+        }
     return {
         "key_id": _key_id,
         "algorithm": "Ed25519",
@@ -176,12 +339,7 @@ def get_public_key_info() -> dict[str, Any]:
         "credential_schema_versions": sorted(SUPPORTED_CREDENTIAL_SCHEMA_VERSIONS),
         "suite_policy_versions": sorted(SUPPORTED_SUITE_POLICY_VERSIONS),
         "keys": [
-            {
-                "key_id": key_id,
-                "algorithm": "Ed25519",
-                "public_key_pem": public_key,
-                "status": "active" if key_id == _key_id else "verify-only",
-            }
+            _key_entry(key_id, public_key)
             for key_id, public_key in sorted(keyring.items())
         ],
     }
@@ -194,7 +352,7 @@ _keyring_cache_value: dict[str, str] | None = None
 def get_public_keyring() -> dict[str, str]:
     """Return the active key plus configured verify-only rotation keys."""
     global _keyring_cache_key, _keyring_cache_value
-    active_pem = get_public_key_pem()
+    active_pem = get_active_public_key()
     raw = os.environ.get("METTLE_VCP_VERIFYING_KEYS", "")
     try:
         from mettle.app_config import settings
@@ -225,11 +383,29 @@ def get_public_keyring() -> dict[str, str]:
                 raise RuntimeError(
                     "METTLE_VCP_VERIFYING_KEYS contains an invalid entry"
                 )
-            if not _is_ed25519_public_key(public_key_pem):
+            if is_hybrid_key(public_key_pem):
+                try:
+                    decode_hybrid_public_key(public_key_pem)
+                except ValueError as exc:
+                    raise RuntimeError(
+                        f"METTLE_VCP_VERIFYING_KEYS key {key_id!r} is not a valid "
+                        f"{HYBRID_ALGORITHM} key"
+                    ) from exc
+            elif not _is_ed25519_public_key(public_key_pem):
                 raise RuntimeError(
                     f"METTLE_VCP_VERIFYING_KEYS key {key_id!r} is not Ed25519"
                 )
             keyring[key_id] = public_key_pem
+    if _hybrid_private_key is not None and _ed25519_key_id is not None:
+        # The Ed25519 key that signed earlier credentials stays verify-only.
+        classic_pem = get_public_key_pem()
+        configured_classic = keyring.get(_ed25519_key_id)
+        if classic_pem is not None:
+            if configured_classic is not None and configured_classic != classic_pem:
+                raise RuntimeError(
+                    "Ed25519 signing key ID conflicts with verify-only keyring"
+                )
+            keyring[_ed25519_key_id] = classic_pem
     if active_pem is not None:
         configured_active = keyring.get(_key_id)
         if configured_active is not None and configured_active != active_pem:
@@ -261,18 +437,61 @@ def is_available() -> bool:
     return _private_key is not None
 
 
-def verify_signature(
-    public_key_pem: object, data: object, signature_b64: object
+def verify_tagged_signature(
+    public_key: object,
+    data: object,
+    tagged_signature: object,
+    *,
+    require_pq: bool | None = None,
 ) -> bool:
-    """Verify a base64 Ed25519 signature against data using a PEM public key.
+    """Verify an ``ed25519:`` or ``ed25519+mldsa65:`` signature for one key.
 
-    Returns True if the signature is valid, False otherwise.
+    The tag must match the trusted key's algorithm: there is no cross-algorithm
+    or partial (one-half) acceptance.
+    """
+    if not isinstance(public_key, str) or not isinstance(tagged_signature, str):
+        return False
+    prefix = HYBRID_PREFIX if is_hybrid_key(public_key) else "ed25519"
+    if not tagged_signature.startswith(prefix + ":"):
+        return False
+    return verify_signature(
+        public_key,
+        data,
+        tagged_signature[len(prefix) + 1 :],
+        require_pq=require_pq_enabled() if require_pq is None else require_pq,
+    )
+
+
+def verify_signature(
+    public_key_pem: object,
+    data: object,
+    signature_b64: object,
+    *,
+    require_pq: bool = False,
+) -> bool:
+    """Verify a base64 signature against data using a trusted public key.
+
+    An Ed25519 PEM key accepts only a 64-byte Ed25519 signature. A tagged
+    ``ed25519+mldsa65:`` key accepts only a 3373-byte hybrid signature whose
+    Ed25519 and ML-DSA-65 halves both verify. ``require_pq`` refuses Ed25519
+    keys. Returns True if the signature is valid, False otherwise.
     """
     if (
         not isinstance(public_key_pem, str)
         or not isinstance(data, bytes)
         or not isinstance(signature_b64, str)
     ):
+        return False
+    if is_hybrid_key(public_key_pem):
+        try:
+            raw_key = decode_hybrid_public_key(public_key_pem)
+            signature = base64.b64decode(signature_b64, validate=True)
+        except (binascii.Error, ValueError):
+            return False
+        if len(signature) != HYBRID_SIGNATURE_LEN:
+            return False
+        return verify_hybrid(raw_key, data, signature)
+    if require_pq:
         return False
 
     try:

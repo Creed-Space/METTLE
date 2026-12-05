@@ -33,16 +33,24 @@ from cryptography.hazmat.primitives.serialization import (
     load_pem_private_key,
 )
 
+from mettle.pq import (
+    HYBRID_ALGORITHM,
+    HYBRID_SIGNATURE_B64_LEN,
+    HYBRID_SIGNATURE_LEN,
+    HybridPrivateKey,
+)
 from mettle.presence import (
     PRESENCE_PROTOCOL,
+    key_algorithm,
     key_fingerprint,
+    key_protocol,
     presence_state_signing_bytes,
     presentation_signing_bytes,
     submission_signing_bytes,
     transcript_hash_after_submission,
     validate_public_key,
 )
-from mettle.signing import verify_signature
+from mettle.signing import require_pq_enabled, verify_signature
 from mettle.vcp import verify_mettle_credential_with_status
 
 
@@ -76,6 +84,31 @@ class EphemeralEd25519Signer:
             .public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
             .decode("ascii")
         )
+
+    @property
+    def public_key_pem(self) -> str:
+        return self._public_key_pem
+
+    def sign(self, message: bytes) -> bytes:
+        return self._private_key.sign(message)
+
+
+class EphemeralHybridSigner:
+    """In-memory Ed25519+ML-DSA-65 signer (mettle-presence-v2), never persisted.
+
+    ``public_key_pem`` returns the tagged ``ed25519+mldsa65:<base64>`` key.
+    """
+
+    def __init__(
+        self,
+        private_key: Ed25519PrivateKey | None = None,
+        mldsa65_seed: bytes | None = None,
+    ) -> None:
+        self._private_key = HybridPrivateKey(
+            private_key or Ed25519PrivateKey.generate(),
+            mldsa65_seed if mldsa65_seed is not None else os.urandom(32),
+        )
+        self._public_key_pem = self._private_key.public_key_tagged()
 
     @property
     def public_key_pem(self) -> str:
@@ -211,6 +244,11 @@ class MacOSKeychainEd25519Signer:
     into a cryptography key object, and never retained as an attribute. The key
     remains process-readable memory, so deployments requiring non-exportable
     keys should provide an HSM or KMS implementation of ``HolderSigner``.
+
+    Passing ``mldsa_seed_service`` and ``mldsa_seed_account`` names a second
+    Keychain item holding a 32-byte ML-DSA-65 seed (64 hex characters). The
+    signer then becomes an Ed25519+ML-DSA-65 hybrid signer for
+    ``mettle-presence-v2``; without them it is unchanged.
     """
 
     def __init__(
@@ -220,7 +258,13 @@ class MacOSKeychainEd25519Signer:
         account: str,
         security_binary: str = "/usr/bin/security",
         timeout_seconds: float = 5.0,
+        mldsa_seed_service: str | None = None,
+        mldsa_seed_account: str | None = None,
     ) -> None:
+        if (mldsa_seed_service is None) != (mldsa_seed_account is None):
+            raise HolderPolicyError(
+                "Keychain ML-DSA seed needs both a service and an account"
+            )
         pem = _read_macos_keychain_value(
             service=service,
             account=account,
@@ -248,6 +292,28 @@ class MacOSKeychainEd25519Signer:
             raise HolderPolicyError("Keychain item is not a valid private key")
         if not isinstance(private_key, Ed25519PrivateKey):
             raise HolderPolicyError("Keychain private key must use Ed25519")
+        if mldsa_seed_service is not None and mldsa_seed_account is not None:
+            seed_text = _read_macos_keychain_value(
+                service=mldsa_seed_service,
+                account=mldsa_seed_account,
+                security_binary=security_binary,
+                timeout_seconds=timeout_seconds,
+                value_name="ML-DSA seed",
+            )
+            seed = seed_text.strip() if isinstance(seed_text, bytes) else b""
+            if len(seed) != 64 or re.fullmatch(rb"[0-9a-fA-F]+", seed) is None:
+                raise HolderPolicyError(
+                    "Keychain ML-DSA seed must be 64 hexadecimal characters"
+                )
+            try:
+                hybrid_key = HybridPrivateKey(
+                    private_key, bytes.fromhex(seed.decode("ascii"))
+                )
+            except Exception:
+                raise HolderPolicyError("ML-DSA-65 is unavailable") from None
+            self._private_key: Any = hybrid_key
+            self._public_key_pem = hybrid_key.public_key_tagged()
+            return
         self._private_key = private_key
         self._public_key_pem = (
             private_key.public_key()
@@ -728,6 +794,12 @@ class PresenceHolder:
         self._signer = signer
         self._public_key_pem = validate_public_key(signer.public_key_pem)
         self._key_fingerprint = key_fingerprint(self._public_key_pem)
+        # The holder key selects the Presence protocol: v1 Ed25519, v2 hybrid.
+        self._protocol = key_protocol(self._public_key_pem)
+        hybrid = self._protocol != PRESENCE_PROTOCOL
+        self._signature_length = HYBRID_SIGNATURE_LEN if hybrid else 64
+        self._signature_b64_max = HYBRID_SIGNATURE_B64_LEN if hybrid else 128
+        self._signature_name = key_algorithm(self._public_key_pem)
         self._issuer_keys: dict[str, dict[str, str]] = {}
         for issuer, public_key in policy.issuer_public_keys.items():
             normalized_issuer = _normalize_issuer(issuer)
@@ -773,14 +845,22 @@ class PresenceHolder:
         receipt = presence.get("issuer_receipt")
         if not isinstance(receipt, dict):
             raise HolderPolicyError("Presence state issuer receipt is required")
-        if receipt.get("algorithm") != "Ed25519":
+        if receipt.get("algorithm") not in {"Ed25519", HYBRID_ALGORITHM}:
             raise HolderPolicyError("Presence state receipt algorithm is unsupported")
         key_id = _issuer_key_id(receipt.get("key_id"), "receipt key_id")
         issuer_key = issuer_keys.get(key_id) or issuer_keys.get("*")
         if issuer_key is None:
             raise HolderPolicyError("Presence state issuer key is not trusted")
+        if receipt.get("algorithm") != key_algorithm(issuer_key):
+            raise HolderPolicyError(
+                "Presence state receipt algorithm does not match the issuer key"
+            )
         signature = _bounded_text(
-            receipt.get("signature"), "receipt signature", maximum=128
+            receipt.get("signature"),
+            "receipt signature",
+            maximum=HYBRID_SIGNATURE_B64_LEN
+            if receipt.get("algorithm") == HYBRID_ALGORITHM
+            else 128,
         )
         try:
             message = presence_state_signing_bytes(
@@ -790,7 +870,9 @@ class PresenceHolder:
             raise HolderPolicyError(
                 "Presence state receipt payload is invalid"
             ) from exc
-        if not verify_signature(issuer_key, message, signature):
+        if not verify_signature(
+            issuer_key, message, signature, require_pq=require_pq_enabled()
+        ):
             raise HolderPolicyError("Presence state issuer receipt is invalid")
         return key_id
 
@@ -813,7 +895,7 @@ class PresenceHolder:
         audience = _bounded_text(presence.get("audience"), "audience")
         if audience not in self._allowed_audiences:
             raise HolderPolicyError("Audience is not allowed by this holder")
-        if presence.get("protocol") != PRESENCE_PROTOCOL:
+        if presence.get("protocol") != self._protocol:
             raise HolderPolicyError("Presence protocol is unsupported")
         if presence.get("key_fingerprint") != self._key_fingerprint:
             raise HolderPolicyError("Presence session is bound to a different key")
@@ -905,6 +987,7 @@ class PresenceHolder:
                 nonce=nonce,
                 previous_transcript_hash=previous_transcript_hash,
                 payload_hash=payload_hash,
+                protocol=self._protocol,
             )
             if session.pending is not None:
                 if session.pending.message == message:
@@ -932,8 +1015,13 @@ class PresenceHolder:
             if pending.signature is not None:
                 return pending.signature
             signature_bytes = self._signer.sign(message)
-            if not isinstance(signature_bytes, bytes) or len(signature_bytes) != 64:
-                raise HolderPolicyError("Signer did not return an Ed25519 signature")
+            if (
+                not isinstance(signature_bytes, bytes)
+                or len(signature_bytes) != self._signature_length
+            ):
+                raise HolderPolicyError(
+                    f"Signer did not return an {self._signature_name} signature"
+                )
             pending.signature = base64.b64encode(signature_bytes).decode("ascii")
             return pending.signature
 
@@ -956,7 +1044,7 @@ class PresenceHolder:
                 session_id=session_id,
                 presence=presence,
             )
-            if presence.get("protocol") != PRESENCE_PROTOCOL:
+            if presence.get("protocol") != self._protocol:
                 raise HolderPolicyError("Presence protocol is unsupported")
             if presence.get("key_fingerprint") != self._key_fingerprint:
                 raise HolderPolicyError("Returned state is bound to a different key")
@@ -970,6 +1058,7 @@ class PresenceHolder:
                 previous_transcript_hash=session.transcript_hash,
                 message=pending.message,
                 signature=pending.signature,
+                protocol=self._protocol,
             )
             if returned_hash != expected_hash:
                 raise HolderPolicyError(
@@ -1154,6 +1243,7 @@ class PresenceHolder:
                 audience=audience,
                 credential_jti=credential_jti,
                 expires_at=expires_at,
+                protocol=self._protocol,
             )
             previous = self._presentation_ids.get(challenge_id)
             if previous is not None:
@@ -1200,8 +1290,13 @@ class PresenceHolder:
             if reserved[1] is not None:
                 return reserved[1]
             signature_bytes = self._signer.sign(message)
-            if not isinstance(signature_bytes, bytes) or len(signature_bytes) != 64:
-                raise HolderPolicyError("Signer did not return an Ed25519 signature")
+            if (
+                not isinstance(signature_bytes, bytes)
+                or len(signature_bytes) != self._signature_length
+            ):
+                raise HolderPolicyError(
+                    f"Signer did not return an {self._signature_name} signature"
+                )
             signature = base64.b64encode(signature_bytes).decode("ascii")
             credential.presentations[challenge_id] = (message, signature)
             self._presentation_ids[challenge_id] = (message, signature)
@@ -1375,7 +1470,7 @@ class PresenceHolder:
                     pending_signature = _bounded_text(
                         pending_signature_value,
                         "pending signature",
-                        maximum=128,
+                        maximum=self._signature_b64_max,
                     )
                     if not verify_signature(
                         self._public_key_pem, pending_message, pending_signature
@@ -1385,7 +1480,7 @@ class PresenceHolder:
                     pending_payload = json.loads(pending_message)
                     if (
                         not isinstance(pending_payload, dict)
-                        or pending_payload.get("protocol") != PRESENCE_PROTOCOL
+                        or pending_payload.get("protocol") != self._protocol
                         or pending_payload.get("purpose") != "mettle-session-submission"
                         or pending_payload.get("session_id") != session_id
                         or pending_payload.get("action") != action
@@ -1400,6 +1495,7 @@ class PresenceHolder:
                             payload_hash=_hash(
                                 pending_payload.get("payload_hash"), "payload_hash"
                             ),
+                            protocol=self._protocol,
                         )
                         != pending_message
                     ):
@@ -1476,7 +1572,7 @@ class PresenceHolder:
                     signature = _bounded_text(
                         signature_value,
                         "presentation signature",
-                        maximum=128,
+                        maximum=self._signature_b64_max,
                     )
                     if not verify_signature(self._public_key_pem, message, signature):
                         raise HolderPolicyError(
@@ -1486,7 +1582,7 @@ class PresenceHolder:
                     presentation_payload = json.loads(message)
                     if (
                         not isinstance(presentation_payload, dict)
-                        or presentation_payload.get("protocol") != PRESENCE_PROTOCOL
+                        or presentation_payload.get("protocol") != self._protocol
                         or presentation_payload.get("purpose")
                         != "mettle-credential-presentation"
                         or presentation_payload.get("challenge_id") != challenge_id
@@ -1500,6 +1596,7 @@ class PresenceHolder:
                             expires_at=_bounded_text(
                                 presentation_payload.get("expires_at"), "expires_at"
                             ),
+                            protocol=self._protocol,
                         )
                         != message
                     ):

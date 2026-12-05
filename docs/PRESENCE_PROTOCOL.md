@@ -218,6 +218,36 @@ Content-Type: application/json
 
 Future live presentations fail closed when the revocation store reports the JTI.
 
+## Protocol v2: Ed25519+ML-DSA-65 holder keys
+
+Status: current behaviour. `mettle-presence-v2` is v1 with a post-quantum hybrid
+holder key. The holder key selects the version; v1 sessions, messages,
+fingerprints and signatures are unchanged.
+
+* Register `public_key_pem` as `ed25519+mldsa65:<base64>`: the 1984-byte
+  Ed25519 public key (32 bytes) followed by the ML-DSA-65 (FIPS 204) public key
+  (1952 bytes). METTLE answers with `"protocol": "mettle-presence-v2"`.
+* Every signed message (submission, presentation challenge, issuer state
+  receipt) is the v1 canonical JSON with `"protocol": "mettle-presence-v2"`.
+* Every holder signature is base64 of 3373 bytes: the Ed25519 signature (64)
+  followed by a pure ML-DSA-65 signature with an empty context (3309), both over
+  the same message. Both halves must verify; a 64-byte signature is refused.
+* The key fingerprint is `sha256:` over `Ed25519+ML-DSA-65`, a NUL byte and the
+  1984 raw key bytes.
+* Issuer state receipts carry `algorithm` `Ed25519` or `Ed25519+ML-DSA-65`. A
+  holder accepts a receipt only when that algorithm matches the trusted issuer
+  key. With `METTLE_VCP_REQUIRE_PQ=true` in the holder's environment, it also
+  refuses receipts from an Ed25519-only issuer key.
+* The reference holder ships `EphemeralHybridSigner`, and
+  `MacOSKeychainEd25519Signer` becomes hybrid when given a second Keychain item
+  (`mldsa_seed_service`, `mldsa_seed_account`) holding the 32-byte ML-DSA-65
+  seed as 64 hex characters. The Vault Transit signer remains Ed25519 (v1)
+  until Vault Transit offers a non-exportable ML-DSA-65 key.
+
+Working if: a hybrid holder completes a session and a live presentation with
+3373-byte signatures, a 64-byte signature on a v2 session is rejected, and every
+v1 test passes unchanged.
+
 ## Security boundary
 
 Presence v1 establishes cryptographic continuity between session submissions,

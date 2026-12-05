@@ -34,6 +34,7 @@ from mettle.holder import (
     _secret_file_open_flags,
     _secret_file_owner_is_safe,
 )
+from mettle.presence import key_algorithm
 
 
 HOLDER_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
@@ -812,7 +813,7 @@ def create_holder_service(
         holder_runtime: PersistentHolderRuntime = Depends(current_runtime),
     ) -> dict[str, str]:
         return {
-            "algorithm": "Ed25519",
+            "algorithm": key_algorithm(holder_runtime.holder.public_key_pem),
             "public_key_pem": holder_runtime.holder.public_key_pem,
             "key_fingerprint": holder_runtime.holder.key_fingerprint,
         }

@@ -1,4 +1,13 @@
-"""Key-bound liveness and presentation primitives for METTLE credentials."""
+"""Key-bound liveness and presentation primitives for METTLE credentials.
+
+``mettle-presence-v1`` binds an Ed25519 holder key (SubjectPublicKeyInfo PEM)
+and 64-byte signatures. ``mettle-presence-v2`` is the same protocol for an
+Ed25519+ML-DSA-65 hybrid holder key: the ``public_key_pem`` slot carries the
+tagged ``ed25519+mldsa65:<base64>`` value, every signed message names
+``mettle-presence-v2``, and every holder signature is the 3373-byte hybrid
+signature whose halves must both verify. The holder key selects the protocol;
+v1 messages, fingerprints and signatures are unchanged.
+"""
 
 from __future__ import annotations
 
@@ -26,8 +35,22 @@ from mettle.continuity import (
     consume_continuity_evidence,
     new_continuity_state,
 )
+from mettle.pq import (
+    HYBRID_ALGORITHM,
+    HYBRID_SIGNATURE_LEN,
+    HybridPublicKey,
+    decode_hybrid_public_key,
+    encode_hybrid_public_key,
+    is_hybrid_key,
+)
 
 PRESENCE_PROTOCOL = "mettle-presence-v1"
+PRESENCE_PROTOCOL_V2 = "mettle-presence-v2"
+PRESENCE_PROTOCOLS = frozenset({PRESENCE_PROTOCOL, PRESENCE_PROTOCOL_V2})
+_SIGNATURE_LENGTHS = {
+    PRESENCE_PROTOCOL: 64,
+    PRESENCE_PROTOCOL_V2: HYBRID_SIGNATURE_LEN,
+}
 HASH_PREFIX = "sha256:"
 PRESENCE_STATE_RECEIPT_PURPOSE = "mettle-presence-state"
 PRESENCE_ACTION_PATTERN = re.compile(
@@ -53,7 +76,14 @@ def answer_hash(answers: dict[str, Any]) -> str:
     return HASH_PREFIX + hashlib.sha256(canonical_bytes(answers)).hexdigest()
 
 
-def _load_public_key(public_key_pem: str) -> Ed25519PublicKey:
+def _load_public_key(public_key_pem: str) -> Ed25519PublicKey | HybridPublicKey:
+    if is_hybrid_key(public_key_pem):
+        try:
+            return HybridPublicKey(decode_hybrid_public_key(public_key_pem))
+        except ValueError as exc:
+            raise ValueError(
+                f"Presence public key must be a valid {HYBRID_ALGORITHM} key"
+            ) from exc
     try:
         public_key = load_pem_public_key(public_key_pem.encode("ascii"))
     except (TypeError, ValueError, UnicodeEncodeError) as exc:
@@ -64,16 +94,44 @@ def _load_public_key(public_key_pem: str) -> Ed25519PublicKey:
 
 
 def validate_public_key(public_key_pem: str) -> str:
-    """Validate and normalize an Ed25519 SubjectPublicKeyInfo PEM value."""
+    """Validate and normalize an Ed25519 PEM or tagged hybrid public key."""
     public_key = _load_public_key(public_key_pem)
+    if isinstance(public_key, HybridPublicKey):
+        return encode_hybrid_public_key(public_key.raw)
     return public_key.public_bytes(
         Encoding.PEM, PublicFormat.SubjectPublicKeyInfo
     ).decode("ascii")
 
 
+def key_protocol(public_key_pem: str) -> str:
+    """Return the Presence protocol a holder key speaks (v1 Ed25519, v2 hybrid)."""
+    if is_hybrid_key(public_key_pem):
+        return PRESENCE_PROTOCOL_V2
+    return PRESENCE_PROTOCOL
+
+
+def key_algorithm(public_key_pem: str) -> str:
+    """Return the signature algorithm name for an Ed25519 or hybrid public key."""
+    return HYBRID_ALGORITHM if is_hybrid_key(public_key_pem) else "Ed25519"
+
+
+def _protocol(value: object) -> str:
+    if value not in PRESENCE_PROTOCOLS:
+        raise ValueError("Presence protocol is unsupported")
+    return str(value)
+
+
 def key_fingerprint(public_key_pem: str) -> str:
-    """Return the SHA-256 fingerprint of the canonical public-key DER."""
+    """Return the SHA-256 fingerprint of the canonical public key.
+
+    Ed25519 keys hash their SubjectPublicKeyInfo DER, as in v1. Hybrid keys hash
+    the algorithm name, a NUL byte and the 1984 raw key bytes, so the two key
+    types never share a fingerprint.
+    """
     public_key = _load_public_key(public_key_pem)
+    if isinstance(public_key, HybridPublicKey):
+        material = HYBRID_ALGORITHM.encode("ascii") + b"\x00" + public_key.raw
+        return HASH_PREFIX + hashlib.sha256(material).hexdigest()
     der = public_key.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
     return HASH_PREFIX + hashlib.sha256(der).hexdigest()
 
@@ -84,10 +142,11 @@ def new_session_presence(
     """Create private persisted state for a key-bound METTLE session."""
     normalized_key = validate_public_key(public_key_pem)
     fingerprint = key_fingerprint(normalized_key)
+    protocol = key_protocol(normalized_key)
     nonce = secrets.token_urlsafe(32)
     genesis = canonical_bytes(
         {
-            "protocol": PRESENCE_PROTOCOL,
+            "protocol": protocol,
             "session_id": session_id,
             "audience": audience,
             "key_fingerprint": fingerprint,
@@ -96,7 +155,7 @@ def new_session_presence(
     )
     now_ms = int(time.time() * 1000)
     state = {
-        "protocol": PRESENCE_PROTOCOL,
+        "protocol": protocol,
         "public_key_pem": normalized_key,
         "key_fingerprint": fingerprint,
         "audience": audience,
@@ -138,9 +197,14 @@ def presence_state_signing_bytes(*, session_id: str, presence: dict[str, Any]) -
     if not isinstance(presence, dict):
         raise ValueError("Presence state must be an object")
     state = {key: value for key, value in presence.items() if key != "issuer_receipt"}
+    protocol = (
+        PRESENCE_PROTOCOL_V2
+        if state.get("protocol") == PRESENCE_PROTOCOL_V2
+        else PRESENCE_PROTOCOL
+    )
     return canonical_bytes(
         {
-            "protocol": PRESENCE_PROTOCOL,
+            "protocol": protocol,
             "purpose": PRESENCE_STATE_RECEIPT_PURPOSE,
             "session_id": session_id,
             "state": state,
@@ -166,7 +230,7 @@ def issuer_signed_session_presence(
         raise RuntimeError("Presence state signing is unavailable")
     state["issuer_receipt"] = {
         "key_id": key_id,
-        "algorithm": "Ed25519",
+        "algorithm": key_info.get("algorithm", "Ed25519"),
         "signature": sign_attestation(
             presence_state_signing_bytes(session_id=session_id, presence=state)
         ),
@@ -185,11 +249,13 @@ def validate_credential_presence(presence: dict[str, Any]) -> None:
         "credential_jti",
         "transcript_hash",
     }
-    if presence.get("protocol") != PRESENCE_PROTOCOL or any(
+    if presence.get("protocol") not in PRESENCE_PROTOCOLS or any(
         not isinstance(presence.get(field), str) or not presence[field]
         for field in required_strings
     ):
         raise ValueError("Presence credential state is incomplete")
+    if presence["protocol"] != key_protocol(presence["public_key_pem"]):
+        raise ValueError("Presence credential protocol does not match its key")
     if key_fingerprint(presence["public_key_pem"]) != presence["key_fingerprint"]:
         raise ValueError("Presence credential key fingerprint is inconsistent")
     if re.fullmatch(r"[0-9a-f]{32}", presence["credential_jti"]) is None:
@@ -266,11 +332,12 @@ def submission_signing_bytes(
     nonce: str,
     previous_transcript_hash: str,
     payload_hash: str,
+    protocol: str = PRESENCE_PROTOCOL,
 ) -> bytes:
     """Build the exact message a session holder signs for one submission."""
     return canonical_bytes(
         {
-            "protocol": PRESENCE_PROTOCOL,
+            "protocol": _protocol(protocol),
             "purpose": "mettle-session-submission",
             "session_id": session_id,
             "action": action,
@@ -281,18 +348,25 @@ def submission_signing_bytes(
     )
 
 
-def _decode_signature(signature: str) -> bytes:
+def _decode_signature(signature: str, protocol: str = PRESENCE_PROTOCOL) -> bytes:
+    expected_length = _SIGNATURE_LENGTHS[_protocol(protocol)]
     try:
         decoded = base64.b64decode(signature, validate=True)
     except (binascii.Error, TypeError, ValueError) as exc:
         raise ValueError("Presence signature must be valid base64") from exc
-    if len(decoded) != 64:
-        raise ValueError("Presence signature must be an Ed25519 signature")
+    if len(decoded) != expected_length:
+        if protocol == PRESENCE_PROTOCOL:
+            raise ValueError("Presence signature must be an Ed25519 signature")
+        raise ValueError(f"Presence signature must be an {HYBRID_ALGORITHM} signature")
     return decoded
 
 
 def transcript_hash_after_submission(
-    *, previous_transcript_hash: str, message: bytes, signature: str
+    *,
+    previous_transcript_hash: str,
+    message: bytes,
+    signature: str,
+    protocol: str = PRESENCE_PROTOCOL,
 ) -> str:
     """Compute the next transcript commitment for a signed submission."""
     if re.fullmatch(r"sha256:[0-9a-f]{64}", previous_transcript_hash) is None:
@@ -302,7 +376,7 @@ def transcript_hash_after_submission(
         + b"\x00"
         + message
         + b"\x00"
-        + _decode_signature(signature)
+        + _decode_signature(signature, protocol)
     )
     return HASH_PREFIX + hashlib.sha256(transcript_material).hexdigest()
 
@@ -329,16 +403,20 @@ def verify_submission_proof(
     if proof.get("previous_transcript_hash") != presence.get("transcript_hash"):
         raise ValueError("Presence transcript does not match current session state")
 
+    protocol = _protocol(presence.get("protocol"))
+    if protocol != key_protocol(presence["public_key_pem"]):
+        raise ValueError("Presence protocol does not match the session key")
     message = submission_signing_bytes(
         session_id=session_id,
         action=action,
         nonce=proof["nonce"],
         previous_transcript_hash=proof["previous_transcript_hash"],
         payload_hash=answer_hash(answers),
+        protocol=protocol,
     )
     public_key = _load_public_key(presence["public_key_pem"])
     try:
-        public_key.verify(_decode_signature(proof["signature"]), message)
+        public_key.verify(_decode_signature(proof["signature"], protocol), message)
     except InvalidSignature as exc:
         raise ValueError("Presence signature is invalid") from exc
     return message
@@ -352,6 +430,7 @@ def advance_session_presence(
         previous_transcript_hash=presence["transcript_hash"],
         message=message,
         signature=signature,
+        protocol=presence.get("protocol", PRESENCE_PROTOCOL),
     )
     issued_at_ms = int(presence["nonce_issued_at_unix_ms"])
     accepted_at_ms = max(issued_at_ms, int(time.time() * 1000))
@@ -378,6 +457,7 @@ def presentation_signing_bytes(
     audience: str,
     credential_jti: str,
     expires_at: str,
+    protocol: str = PRESENCE_PROTOCOL,
 ) -> bytes:
     """Build the exact verifier challenge a credential holder signs."""
     try:
@@ -391,7 +471,7 @@ def presentation_signing_bytes(
         raise ValueError("Presentation challenge expiry is invalid") from exc
     return canonical_bytes(
         {
-            "protocol": PRESENCE_PROTOCOL,
+            "protocol": _protocol(protocol),
             "purpose": "mettle-credential-presentation",
             "challenge_id": challenge_id,
             "nonce": nonce,
@@ -415,14 +495,18 @@ def verify_holder_signature(
         raise ValueError("Presentation challenge expiry is invalid") from exc
     if expires_at.tzinfo is None or expires_at <= datetime.now(timezone.utc):
         raise ValueError("Presentation challenge has expired")
+    protocol = key_protocol(public_key_pem)
     message = presentation_signing_bytes(
         challenge_id=challenge["challenge_id"],
         nonce=challenge["nonce"],
         audience=challenge["audience"],
         credential_jti=challenge["credential_jti"],
         expires_at=challenge["expires_at"],
+        protocol=protocol,
     )
     try:
-        _load_public_key(public_key_pem).verify(_decode_signature(signature), message)
+        _load_public_key(public_key_pem).verify(
+            _decode_signature(signature, protocol), message
+        )
     except InvalidSignature as exc:
         raise ValueError("Holder signature is invalid") from exc

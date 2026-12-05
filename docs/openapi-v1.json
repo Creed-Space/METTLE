@@ -750,8 +750,8 @@
             "type": "string"
           },
           "signature": {
-            "description": "Base64 Ed25519 signature",
-            "maxLength": 128,
+            "description": "Base64 holder signature: 64-byte Ed25519 for mettle-presence-v1, 3373-byte Ed25519+ML-DSA-65 for mettle-presence-v2",
+            "maxLength": 4500,
             "minLength": 80,
             "title": "Signature",
             "type": "string"
@@ -776,7 +776,7 @@
             "type": "string"
           },
           "public_key_pem": {
-            "description": "Ed25519 public key used for session and presentation proofs",
+            "description": "Holder public key for session and presentation proofs: an Ed25519 SubjectPublicKeyInfo PEM (mettle-presence-v1) or an ed25519+mldsa65:<base64> Ed25519+ML-DSA-65 hybrid key (mettle-presence-v2)",
             "maxLength": 8192,
             "minLength": 1,
             "title": "Public Key Pem",
@@ -845,8 +845,11 @@
             "title": "Nonce"
           },
           "protocol": {
-            "const": "mettle-presence-v1",
             "default": "mettle-presence-v1",
+            "enum": [
+              "mettle-presence-v1",
+              "mettle-presence-v2"
+            ],
             "title": "Protocol",
             "type": "string"
           },
@@ -876,8 +879,11 @@
         "description": "Issuer signature authenticating one exact public Presence state.",
         "properties": {
           "algorithm": {
-            "const": "Ed25519",
             "default": "Ed25519",
+            "enum": [
+              "Ed25519",
+              "Ed25519+ML-DSA-65"
+            ],
             "title": "Algorithm",
             "type": "string"
           },
@@ -888,7 +894,7 @@
             "type": "string"
           },
           "signature": {
-            "maxLength": 128,
+            "maxLength": 4500,
             "minLength": 80,
             "title": "Signature",
             "type": "string"
@@ -973,7 +979,7 @@
             "type": "string"
           },
           "holder_signature": {
-            "maxLength": 128,
+            "maxLength": 4500,
             "minLength": 80,
             "title": "Holder Signature",
             "type": "string"
@@ -2213,7 +2219,7 @@
     },
     "/api/mettle/.well-known/vcp-keys": {
       "get": {
-        "description": "Return the issuer's public verification keys.\n\nLists the active Ed25519 issuer key and any verify-only rotation keys, so a\nrelying party can check a VCP credential's signature offline.",
+        "description": "Return the issuer's public verification keys.\n\nLists the active issuer key (Ed25519, or Ed25519+ML-DSA-65 hybrid when a\npost-quantum key is configured) and any verify-only rotation keys, each with\nits algorithm, so a relying party can check a VCP credential's signature\noffline.",
         "operationId": "get_vcp_keys_api_mettle__well_known_vcp_keys_get",
         "responses": {
           "200": {
