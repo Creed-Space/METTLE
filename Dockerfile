@@ -12,14 +12,35 @@ FROM python:3.12.14-slim-trixie@sha256:dd29372629eeba2dd003fd9e9d35a5b8236c44727
 
 WORKDIR /app
 
-# Copy the package and its build metadata only. The image does not need the
-# FastAPI app, tests, or static frontend.
-COPY --chown=10001:10001 pyproject.toml README.md LICENSE requirements-mcp-lock.txt ./
+# Copy lockfile first so dependency installation stays cached across application edits.
+COPY --chown=10001:10001 requirements-mcp-lock.txt ./
+RUN python3 -c "import hashlib, os, platform, tarfile, tempfile, urllib.request; \
+arch = platform.machine(); \
+url = 'https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz'; \
+sha = 'f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9'; \
+(lambda: ( \
+  (d := tempfile.mkdtemp()), \
+  (p := os.path.join(d, 'uv.tgz')), \
+  urllib.request.urlretrieve(url, p), \
+  (actual := hashlib.sha256(open(p, 'rb').read()).hexdigest()), \
+  actual == sha or (_ for _ in ()).throw(SystemExit(f'uv sha256 mismatch: {actual}')), \
+  tarfile.open(p, 'r:gz').extractall(d), \
+  os.replace(os.path.join(d, 'uv-x86_64-unknown-linux-gnu', 'uv'), '/usr/local/bin/uv') \
+))() if arch in ('x86_64', 'amd64') else None" && \
+    if [ -x /usr/local/bin/uv ]; then \
+      uv pip install --system --no-cache --require-hashes -r requirements-mcp-lock.txt && \
+      rm -f /usr/local/bin/uv; \
+    else \
+      pip install --no-cache-dir --require-hashes -r requirements-mcp-lock.txt; \
+    fi
+
+# Copy the package and its build metadata after lockfile installation. The image
+# does not need the FastAPI app, tests, or static frontend.
+COPY --chown=10001:10001 pyproject.toml README.md LICENSE ./
 COPY --chown=10001:10001 mettle ./mettle
 COPY --chmod=755 deploy/mcp/entrypoint.sh /usr/local/bin/mettle-mcp-entrypoint
 
-RUN pip install --no-cache-dir --require-hashes -r requirements-mcp-lock.txt && \
-    pip install --no-cache-dir --no-deps .
+RUN pip install --no-cache-dir --no-deps .
 
 # The server has no reason to retain root authority at runtime. Use a fixed
 # numeric identity so the invariant is independent of mutable base-image users.

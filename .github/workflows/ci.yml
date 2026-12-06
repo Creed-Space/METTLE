@@ -10,9 +10,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -21,15 +26,30 @@ jobs:
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.11"
-          cache: "pip"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: "requirements*.txt"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Cache Rust reference verifier build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2
+        with:
+          workspaces: examples
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+          uv pip install --system -r requirements-dev.txt
           # The MCP server is an optional extra; install it so its tests run
           # for real instead of being skipped.
-          pip install --require-hashes -r requirements-mcp-lock.txt
+          uv pip install --require-hashes --system -r requirements-mcp-lock.txt
 
       - name: Lint with ruff
         run: |
@@ -64,10 +84,10 @@ jobs:
             --source-revision "$GITHUB_SHA" \
             --builder-id "ci-linux-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           twine check dist/*.whl dist/*.tar.gz
-          python -m venv /tmp/mettle-production-lock
-          /tmp/mettle-production-lock/bin/python -m pip install --require-hashes \
+          uv venv --seed /tmp/mettle-production-lock
+          uv pip install --require-hashes --python /tmp/mettle-production-lock/bin/python \
             -r requirements-production.txt
-          /tmp/mettle-production-lock/bin/python -m pip install --no-deps dist/*.whl
+          uv pip install --python /tmp/mettle-production-lock/bin/python --no-deps dist/*.whl
           /tmp/mettle-production-lock/bin/python -m pip check
           cyclonedx-py environment /tmp/mettle-production-lock/bin/python \
             --pyproject pyproject.toml \
@@ -76,8 +96,8 @@ jobs:
             --input dist/mettle-server.raw.cdx.json \
             --output dist/mettle-server.cdx.json
           rm dist/mettle-server.raw.cdx.json
-          python -m venv /tmp/mettle-wheel-smoke
-          /tmp/mettle-wheel-smoke/bin/python -m pip install dist/*.whl
+          uv venv /tmp/mettle-wheel-smoke
+          uv pip install --python /tmp/mettle-wheel-smoke/bin/python dist/*.whl
           /tmp/mettle-wheel-smoke/bin/mettle --help
           set +e
           printf '\n\n\n\n\n' | /tmp/mettle-wheel-smoke/bin/mettle verify --json
@@ -87,9 +107,9 @@ jobs:
 
       - name: Validate installed MCP surface
         run: |
-          python -m venv /tmp/mettle-mcp-wheel-smoke
+          uv venv /tmp/mettle-mcp-wheel-smoke
           wheel=$(printf '%s' dist/*.whl)
-          /tmp/mettle-mcp-wheel-smoke/bin/python -m pip install "${wheel}[mcp]"
+          uv pip install --python /tmp/mettle-mcp-wheel-smoke/bin/python "${wheel}[mcp]"
           /tmp/mettle-mcp-wheel-smoke/bin/python \
             scripts/testing/smoke_installed_mcp.py
 
@@ -145,6 +165,7 @@ jobs:
 
   security:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       checks: write
@@ -152,24 +173,31 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - name: Audit Rust verifier dependencies
-        uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998  # v2.0.0
+      - name: Install prebuilt cargo-audit
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6  # v2
         with:
-          token: ${{ github.token }}
-          working-directory: examples
+          tool: cargo-audit
+
+      - name: Audit Rust verifier dependencies
+        run: cargo audit --file examples/Cargo.lock
 
       - name: Set up Python
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.11"
 
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: "requirements*.txt"
+
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+          uv pip install --system -r requirements-dev.txt
           # The MCP surface mutant must execute rather than become an invalid
           # skipped baseline when the optional server dependency is absent.
-          pip install --require-hashes -r requirements-mcp-lock.txt
+          uv pip install --require-hashes --system -r requirements-mcp-lock.txt
 
       - name: Security scan with bandit
         run: |
@@ -248,7 +276,8 @@ jobs:
 
   cli-compatibility:
     name: CLI compatibility (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -258,14 +287,17 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
       - name: Build and smoke-test the wheel
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install build==1.5.0
+          uv pip install --system build==1.5.0
           python -m build --wheel
-          python -m venv /tmp/mettle-wheel-smoke
-          /tmp/mettle-wheel-smoke/bin/python -m pip install dist/*.whl
+          uv venv /tmp/mettle-wheel-smoke
+          uv pip install --python /tmp/mettle-wheel-smoke/bin/python dist/*.whl
           /tmp/mettle-wheel-smoke/bin/mettle --version
           /tmp/mettle-wheel-smoke/bin/mettle suites
           set +e
@@ -276,7 +308,8 @@ jobs:
 
   reproducible-build:
     name: Reproducible distribution (${{ matrix.builder }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -286,9 +319,14 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.13.14"
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: requirements-build-lock.txt
       - name: Build deterministic distributions
         run: |
-          python -m pip install --disable-pip-version-check --require-hashes \
+          uv pip install --require-hashes --system \
             -r requirements-build-lock.txt
           python -m scripts.build_distributions \
             --source-revision "$GITHUB_SHA" \
@@ -303,7 +341,8 @@ jobs:
 
   legacy-multiworker:
     name: Legacy session multiworker authority
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
     services:
       redis:
         image: redis:7.4.5-alpine@sha256:bb186d083732f669da90be8b0f975a37812b15e913465bb14d845db72a4e3e08
@@ -319,11 +358,14 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.11"
-          cache: pip
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: requirements-production.txt
       - name: Install exact production dependencies
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install --require-hashes -r requirements-production.txt
+          uv pip install --require-hashes --system -r requirements-production.txt
       - name: Alternate one legacy session across two workers
         env:
           METTLE_REDIS_URL: redis://127.0.0.1:6379/15
@@ -331,29 +373,34 @@ jobs:
 
   browser-acceptance:
     name: Browser, accessibility, and performance acceptance
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.11"
-          cache: pip
+      - name: Set up uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: requirements-production.txt
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
         with:
           node-version: "24"
           cache: npm
       - name: Install exact application dependencies
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install --require-hashes -r requirements-production.txt
+          uv pip install --require-hashes --system -r requirements-production.txt
           # Static publication validation deterministically rebuilds the
           # vendored Font Awesome subsets before Playwright starts.
-          python -m pip install "fonttools[woff]==4.63.0"
+          uv pip install --system "fonttools[woff]==4.63.0"
       - name: Install exact browser tooling
         run: |
           npm ci
-          npx playwright install --with-deps chrome
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1; then
+            npx playwright install --with-deps chrome
+          fi
       - name: Validate static publication contract
         run: npm run check:static
       - name: Run browser acceptance
