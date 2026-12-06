@@ -12,14 +12,17 @@ FROM python:3.12.14-slim-trixie@sha256:dd29372629eeba2dd003fd9e9d35a5b8236c44727
 
 WORKDIR /app
 
-# Copy the package and its build metadata only. The image does not need the
-# FastAPI app, tests, or static frontend.
-COPY --chown=10001:10001 pyproject.toml README.md LICENSE requirements-mcp-lock.txt ./
+# Copy lockfile first so dependency installation stays cached across application edits.
+COPY --chown=10001:10001 requirements-mcp-lock.txt ./
+RUN pip install --no-cache-dir --require-hashes -r requirements-mcp-lock.txt
+
+# Copy the package and its build metadata after lockfile installation. The image
+# does not need the FastAPI app, tests, or static frontend.
+COPY --chown=10001:10001 pyproject.toml README.md LICENSE ./
 COPY --chown=10001:10001 mettle ./mettle
 COPY --chmod=755 deploy/mcp/entrypoint.sh /usr/local/bin/mettle-mcp-entrypoint
 
-RUN pip install --no-cache-dir --require-hashes -r requirements-mcp-lock.txt && \
-    pip install --no-cache-dir --no-deps .
+RUN pip install --no-cache-dir --no-deps .
 
 # The server has no reason to retain root authority at runtime. Use a fixed
 # numeric identity so the invariant is independent of mutable base-image users.
