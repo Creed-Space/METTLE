@@ -19,14 +19,19 @@ class AuthenticatedUser(BaseModel):
 
 def is_configured_api_key(api_key: str | None) -> bool:
     """Return whether ``api_key`` matches one of the configured ``METTLE_API_KEYS``."""
-    if not api_key:
+    if not isinstance(api_key, str) or not api_key:
         return False
+    candidate = api_key.encode("utf-8")
     valid_keys = [
-        key.strip()
+        key.strip().encode("utf-8")
         for key in os.getenv("METTLE_API_KEYS", "").split(",")
         if key.strip()
     ]
-    return any(secrets.compare_digest(api_key, key) for key in valid_keys)
+    matched = False
+    for key in valid_keys:
+        if secrets.compare_digest(candidate, key):
+            matched = True
+    return matched
 
 
 async def require_authenticated_user(
