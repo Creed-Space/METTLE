@@ -21,7 +21,6 @@ FONT_FILES = {
     "brands": "fa-brands-400",
     "solid": "fa-solid-900",
 }
-PASSTHROUGH_FONTS = ("fa-regular-400.woff2", "fa-v4compatibility.woff2")
 # Font Awesome ships the subsettable outlines as TrueType up to 6.x and as
 # WOFF2 only from 7.x. TrueType stays first so a release carrying both keeps
 # producing the bytes already committed here rather than moving every
@@ -128,6 +127,30 @@ def _subset(source: Path, destination: Path, codepoints: set[int]) -> None:
     )
 
 
+def _subset_css(
+    source_css: str,
+    icons: dict[str, set[str]],
+    table: dict[str, int],
+    font_urls: dict[str, str],
+) -> str:
+    """Emit a deterministic minimal stylesheet for only the vendored icon glyphs."""
+    banner_match = re.match(r"/\*![\s\S]*?\*/", source_css)
+    banner = f"{banner_match.group(0)}\n" if banner_match else ""
+    rules = [
+        f'@font-face{{font-family:"Font Awesome 7 Brands";font-style:normal;font-weight:400;font-display:block;src:url({font_urls["brands"]}) format("woff2")}}',
+        f'@font-face{{font-family:"Font Awesome 7 Free";font-style:normal;font-weight:900;font-display:block;src:url({font_urls["solid"]}) format("woff2")}}',
+        ".fa-brands,.fa-solid{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;display:var(--fa-display,inline-block);font-feature-settings:normal;font-style:normal;font-synthesis:none;font-variant:normal;line-height:1;text-align:center;text-rendering:auto;width:var(--fa-width,1.25em)}",
+        '.fa-brands{font-family:"Font Awesome 7 Brands";font-weight:400}',
+        '.fa-solid{font-family:"Font Awesome 7 Free";font-weight:900}',
+        ':is(.fa-brands,.fa-solid)::before{content:var(--fa)/""}',
+        '@supports not (content:""/""){:is(.fa-brands,.fa-solid)::before{content:var(--fa)}}',
+    ]
+    used_names = sorted({name for names in icons.values() for name in names})
+    for name in used_names:
+        rules.append(f'.fa-{name}{{--fa:"\\{table[name]:x}"}}')
+    return banner + "".join(rules) + "\n"
+
+
 def _build(destination: Path) -> None:
     css_source = PACKAGE / "css" / "all.min.css"
     if not css_source.is_file():
@@ -135,29 +158,26 @@ def _build(destination: Path) -> None:
             "Font Awesome package is missing; run npm ci before vendoring"
         )
     css = css_source.read_text(encoding="utf-8")
-    codepoints = _codepoints(css, _used_icons())
+    icons = _used_icons()
+    table = _glyph_table(css)
+    codepoints = _codepoints(css, icons)
     webfonts = destination / "webfonts"
     css_dir = destination / "css"
     webfonts.mkdir(parents=True)
     css_dir.mkdir(parents=True)
 
+    font_urls: dict[str, str] = {}
     for family, basename in FONT_FILES.items():
-        _subset(
-            _font_source(basename),
-            webfonts / f"{basename}.woff2",
-            codepoints[family],
+        target = webfonts / f"{basename}.woff2"
+        _subset(_font_source(basename), target, codepoints[family])
+        font_urls[family] = (
+            f"/static/vendor/fontawesome/webfonts/{target.name}?v={_digest(target)}"
         )
-    for filename in PASSTHROUGH_FONTS:
-        shutil.copyfile(PACKAGE / "webfonts" / filename, webfonts / filename)
     shutil.copyfile(PACKAGE / "LICENSE.txt", destination / "LICENSE.txt")
 
-    for font in sorted(webfonts.glob("*.woff2")):
-        old = f"../webfonts/{font.name}"
-        new = f"/static/vendor/fontawesome/webfonts/{font.name}?v={_digest(font)}"
-        if old not in css:
-            raise RuntimeError(f"Font Awesome CSS does not reference {font.name}")
-        css = css.replace(old, new)
-    (css_dir / "all.min.css").write_text(css, encoding="utf-8")
+    (css_dir / "all.min.css").write_text(
+        _subset_css(css, icons, table, font_urls), encoding="utf-8"
+    )
 
 
 def update(*, check: bool) -> list[Path]:

@@ -8,6 +8,7 @@ performance during one session; it does not establish identity or substrate.
 """
 
 import asyncio
+import gzip
 import hashlib
 import hmac
 import ipaddress
@@ -1059,7 +1060,7 @@ class RequestBodyLimitMiddleware:
             if not delivered:
                 delivered = True
                 return {"type": "http.request", "body": bytes(body), "more_body": False}
-            return {"type": "http.request", "body": b"", "more_body": False}
+            return await receive()
 
         await self.app(scope, bounded_receive, send)
 
@@ -1152,6 +1153,176 @@ _PUBLIC_REVALIDATE_ROUTES = frozenset(
 _VCP_KEY_DISCOVERY_ROUTES = frozenset(
     {"/api/mettle/.well-known/vcp-keys", "/.well-known/vcp-keys"}
 )
+
+
+_STATIC_GZIP_MIN_BYTES = 1024
+_STATIC_GZIP_MAX_BYTES = 2 * 1024 * 1024
+_STATIC_GZIP_CACHE_MAX_ENTRIES = 64
+_STATIC_GZIP_MEDIA_TYPES = frozenset(
+    {
+        "text/html",
+        "text/css",
+        "text/javascript",
+        "application/javascript",
+        "text/plain",
+        "text/vtt",
+        "image/svg+xml",
+        "application/xml",
+        "text/xml",
+        "application/json",
+        "application/manifest+json",
+    }
+)
+
+
+def _accepts_gzip(accept_encoding: str) -> bool:
+    """Return True when Accept-Encoding allows gzip with a positive quality."""
+    for part in accept_encoding.lower().split(","):
+        tokens = [token.strip() for token in part.split(";")]
+        if not tokens or tokens[0] != "gzip":
+            continue
+        for param in tokens[1:]:
+            if param.startswith("q="):
+                try:
+                    return float(param[2:].strip()) > 0.0
+                except ValueError:
+                    return False
+        return True
+    return False
+
+
+class StaticGZipMiddleware:
+    """Gzip public static text assets without compressing authenticated API routes."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+        self._cache: dict[tuple[str, str], bytes] = {}
+
+    def _compress_cached(self, path: str, etag: str | None, raw: bytes) -> bytes:
+        if etag:
+            key = (path, etag)
+            cached = self._cache.get(key)
+            if cached is not None:
+                return cached
+            compressed = gzip.compress(raw, compresslevel=9)
+            if len(self._cache) >= _STATIC_GZIP_CACHE_MAX_ENTRIES:
+                self._cache.pop(next(iter(self._cache)))
+            self._cache[key] = compressed
+            return compressed
+        return gzip.compress(raw, compresslevel=9)
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http" or scope.get("method") != "GET":
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "")
+        is_public_static = path in _PUBLIC_REVALIDATE_ROUTES or path.startswith(
+            "/static/"
+        )
+        if not is_public_static:
+            await self.app(scope, receive, send)
+            return
+
+        req_headers = Headers(scope=scope)
+        if not _accepts_gzip(req_headers.get("accept-encoding", "")):
+            await self.app(scope, receive, send)
+            return
+
+        start_message: dict[str, Any] | None = None
+        buffered: bytearray | None = None
+
+        async def send_maybe_gzip(message: dict[str, Any]) -> None:
+            nonlocal start_message, buffered
+            msg_type = message.get("type")
+            if msg_type == "http.response.start":
+                status = int(message.get("status", 200))
+                headers = Headers(raw=message.get("headers", []))
+                media_type = (
+                    headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                )
+                content_length_raw = headers.get("content-length")
+                try:
+                    declared_len = (
+                        int(content_length_raw)
+                        if content_length_raw is not None
+                        else None
+                    )
+                except ValueError:
+                    declared_len = None
+
+                can_compress = (
+                    status == 200
+                    and "content-encoding" not in headers
+                    and media_type in _STATIC_GZIP_MEDIA_TYPES
+                    and (declared_len is None or declared_len >= _STATIC_GZIP_MIN_BYTES)
+                    and (declared_len is None or declared_len <= _STATIC_GZIP_MAX_BYTES)
+                )
+                if can_compress:
+                    start_message = message
+                    buffered = bytearray()
+                    return
+                await send(message)
+                return
+
+            if (
+                msg_type == "http.response.body"
+                and buffered is not None
+                and start_message is not None
+            ):
+                chunk = message.get("body", b"")
+                buffered.extend(chunk)
+                more_body = bool(message.get("more_body", False))
+                if len(buffered) > _STATIC_GZIP_MAX_BYTES:
+                    raw = bytes(buffered)
+                    orig_start = start_message
+                    start_message = None
+                    buffered = None
+                    await send(orig_start)
+                    await send(
+                        {
+                            "type": "http.response.body",
+                            "body": raw,
+                            "more_body": more_body,
+                        }
+                    )
+                    return
+                if more_body:
+                    return
+
+                raw = bytes(buffered)
+                orig_start = start_message
+                start_message = None
+                buffered = None
+                if len(raw) >= _STATIC_GZIP_MIN_BYTES:
+                    headers = MutableHeaders(scope=orig_start)
+                    etag = headers.get("etag")
+                    compressed = self._compress_cached(path, etag, raw)
+                    if len(compressed) < len(raw):
+                        headers["Content-Encoding"] = "gzip"
+                        headers["Content-Length"] = str(len(compressed))
+                        headers.add_vary_header("Accept-Encoding")
+                        if etag and not etag.startswith("W/"):
+                            headers["ETag"] = f"W/{etag}"
+                        await send(orig_start)
+                        await send(
+                            {
+                                "type": "http.response.body",
+                                "body": compressed,
+                                "more_body": False,
+                            }
+                        )
+                        return
+
+                await send(orig_start)
+                await send(
+                    {"type": "http.response.body", "body": raw, "more_body": False}
+                )
+                return
+
+            await send(message)
+
+        await self.app(scope, receive, send_maybe_gzip)
 
 
 class CachePolicyMiddleware:
@@ -1819,9 +1990,18 @@ app.add_exception_handler(RateLimitExceeded, cast(Any, _typed_rate_limit_handler
 
 
 async def _http_exception_handler(
-    _request: Request, exc: StarletteHTTPException
-) -> JSONResponse:
+    request: Request, exc: StarletteHTTPException
+) -> Response:
     """Preserve `detail` compatibility and add one stable error category."""
+    if (
+        exc.status_code == 404
+        and request.method in {"GET", "HEAD"}
+        and not request.url.path.startswith("/api/")
+        and "text/html" in request.headers.get("accept", "").lower()
+    ):
+        not_found_page = _static_dir / "404.html"
+        if not_found_page.is_file():
+            return FileResponse(str(not_found_page), status_code=404)
     return JSONResponse(
         status_code=exc.status_code,
         content={
@@ -1882,6 +2062,7 @@ app.add_exception_handler(RedisError, cast(Any, _redis_unavailable_handler))
 # Add middlewares
 app.add_middleware(RequestBodyLimitMiddleware)
 app.add_middleware(RetentionAuthorityMiddleware)
+app.add_middleware(StaticGZipMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(CachePolicyMiddleware)
 app.add_middleware(RequestIDMiddleware)
@@ -3914,13 +4095,50 @@ from mettle.router import router as mettle_router  # noqa: E402 — intentional 
 app.include_router(mettle_router)
 
 
+def _etag_matches(if_none_match: str, etag: str) -> bool:
+    """Compare If-None-Match against an ETag using RFC 9110 weak comparison."""
+    target = etag.removeprefix("W/").strip()
+    for candidate in if_none_match.split(","):
+        token = candidate.strip()
+        if token == "*" or token.removeprefix("W/").strip() == target:
+            return True
+    return False
+
+
+def _conditional_file_response(
+    request: Request,
+    path: Path,
+    *,
+    media_type: str | None = None,
+) -> Response:
+    """Serve a public file with RFC 9110 If-None-Match 304 Not Modified support."""
+    stat_result = path.stat()
+    response = FileResponse(str(path), stat_result=stat_result, media_type=media_type)
+    etag = response.headers.get("etag")
+    if_none_match = request.headers.get("if-none-match")
+    if etag and if_none_match and _etag_matches(if_none_match, etag):
+        accepts_gzip = _accepts_gzip(request.headers.get("accept-encoding", ""))
+        response_etag = (
+            f"W/{etag}"
+            if accepts_gzip
+            and stat_result.st_size >= _STATIC_GZIP_MIN_BYTES
+            and not etag.startswith("W/")
+            else etag
+        )
+        headers = {"ETag": response_etag, "Vary": "Accept-Encoding"}
+        if last_modified := response.headers.get("last-modified"):
+            headers["Last-Modified"] = last_modified
+        return Response(status_code=304, headers=headers)
+    return response
+
+
 # === Root serves UI ===
 @app.get("/", include_in_schema=False)
 @app.head("/", include_in_schema=False)
-async def serve_ui():
+async def serve_ui(request: Request):
     """Serve the web UI at root."""
     if _static_dir.exists():
-        return FileResponse(str(_static_dir / "index.html"))
+        return _conditional_file_response(request, _static_dir / "index.html")
     # Fallback to API redirect if no static files
     return RedirectResponse(url="/api")
 
@@ -3935,60 +4153,60 @@ async def redirect_legacy_ui():
 # === Static Page Routes ===
 @app.get("/guide", include_in_schema=False)
 @app.head("/guide", include_in_schema=False)
-async def serve_guide():
+async def serve_guide(request: Request):
     """Serve the human-readable integration guide."""
     if _static_dir.exists():
-        return FileResponse(str(_static_dir / "docs.html"))
+        return _conditional_file_response(request, _static_dir / "docs.html")
     return RedirectResponse(url="/")
 
 
 @app.get("/about", include_in_schema=False)
 @app.head("/about", include_in_schema=False)
-async def serve_about():
+async def serve_about(request: Request):
     """Serve the about page."""
     if _static_dir.exists():
-        return FileResponse(str(_static_dir / "about.html"))
+        return _conditional_file_response(request, _static_dir / "about.html")
     return RedirectResponse(url="/")
 
 
 @app.get("/test", include_in_schema=False)
 @app.head("/test", include_in_schema=False)
-async def serve_test():
+async def serve_test(request: Request):
     """Serve the quick screening page."""
     if _static_dir.exists():
-        return FileResponse(str(_static_dir / "test.html"))
+        return _conditional_file_response(request, _static_dir / "test.html")
     return RedirectResponse(url="/")
 
 
 # === Public site description ===
 @app.get("/llms.txt", include_in_schema=False)
 @app.head("/llms.txt", include_in_schema=False)
-async def llms():
+async def llms(request: Request):
     """Serve the committed public site description as plain text."""
     llms_path = _static_dir / "llms.txt"
     if llms_path.is_file():
-        return FileResponse(str(llms_path), media_type="text/plain")
+        return _conditional_file_response(request, llms_path, media_type="text/plain")
     raise HTTPException(status_code=404, detail="Not found")
 
 
 @app.get("/indexnow-key.txt", include_in_schema=False)
 @app.head("/indexnow-key.txt", include_in_schema=False)
-async def indexnow_key():
+async def indexnow_key(request: Request):
     """Serve the public search-engine ownership-verification file."""
     key_path = _static_dir / "indexnow-key.txt"
     if key_path.is_file():
-        return FileResponse(str(key_path), media_type="text/plain")
+        return _conditional_file_response(request, key_path, media_type="text/plain")
     raise HTTPException(status_code=404, detail="Not found")
 
 
 # === SEO Endpoints ===
 @app.get("/sitemap.xml", include_in_schema=False)
 @app.head("/sitemap.xml", include_in_schema=False)
-async def sitemap():
+async def sitemap(request: Request):
     """Serve the same committed sitemap validated by the static-site checker."""
     if _static_dir.exists():
-        return FileResponse(
-            str(_static_dir / "sitemap.xml"), media_type="application/xml"
+        return _conditional_file_response(
+            request, _static_dir / "sitemap.xml", media_type="application/xml"
         )
     return Response(
         content="<?xml version='1.0'?><urlset></urlset>",
@@ -3998,10 +4216,12 @@ async def sitemap():
 
 @app.get("/robots.txt", include_in_schema=False)
 @app.head("/robots.txt", include_in_schema=False)
-async def robots():
+async def robots(request: Request):
     """Serve robots.txt for search engine crawlers."""
     if _static_dir.exists():
-        return FileResponse(str(_static_dir / "robots.txt"), media_type="text/plain")
+        return _conditional_file_response(
+            request, _static_dir / "robots.txt", media_type="text/plain"
+        )
     return Response(
         content="User-agent: *\nAllow: /\nSitemap: https://mettle.sh/sitemap.xml",
         media_type="text/plain",

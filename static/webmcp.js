@@ -120,13 +120,12 @@
     sessionTokens.set(sessionId, { token: token, expiresAt: now + SESSION_TOKEN_TTL_MS });
   }
 
-  function sessionTokenFor(sessionId, consume) {
+  function sessionTokenFor(sessionId) {
     var record = sessionTokens.get(sessionId);
     if (!record || record.expiresAt <= Date.now()) {
       sessionTokens.delete(sessionId);
-      throw new Error('No active session with that ID on this page. It may have expired, or its result was already read. Start a new session with mettle_start_verification.');
+      throw new Error('No active session with that ID on this page. It may have expired. Start a new session with mettle_start_verification.');
     }
-    if (consume) sessionTokens.delete(sessionId);
     return record.token;
   }
 
@@ -227,7 +226,7 @@
             session_id: params.session_id,
             challenge_id: params.challenge_id,
             answer: String(params.answer)
-          }, sessionTokenFor(params.session_id, false));
+          }, sessionTokenFor(params.session_id));
 
           var result = {};
 
@@ -280,7 +279,7 @@
         try {
           var data = await getJSON(
             '/api/session/' + encodeURIComponent(params.session_id) + '/result',
-            sessionTokenFor(params.session_id, false)
+            sessionTokenFor(params.session_id)
           );
 
           var result = {
@@ -364,24 +363,23 @@
   ];
 
   // ---------------------------------------------------------------------------
-  // Registration
+  // Registration & bfcache lifecycle
   // ---------------------------------------------------------------------------
 
   var registrations = [];
 
-  for (var i = 0; i < tools.length; i++) {
-    try {
-      registrations.push(navigator.modelContext.registerTool(tools[i]));
-    } catch (e) {
-      console.warn('[WebMCP] Failed: ' + tools[i].name, e);
+  function registerTools() {
+    if (registrations.length) return;
+    for (var i = 0; i < tools.length; i++) {
+      try {
+        registrations.push(navigator.modelContext.registerTool(tools[i]));
+      } catch (e) {
+        console.warn('[WebMCP] Failed: ' + tools[i].name, e);
+      }
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Cleanup on pagehide (preserves bfcache)
-  // ---------------------------------------------------------------------------
-
-  window.addEventListener('pagehide', function() {
+  function unregisterTools() {
     for (var j = 0; j < registrations.length; j++) {
       try {
         if (registrations[j] && typeof registrations[j].unregister === 'function') {
@@ -391,5 +389,13 @@
         // Ignore cleanup errors during page unload
       }
     }
+    registrations = [];
+  }
+
+  registerTools();
+
+  window.addEventListener('pagehide', unregisterTools);
+  window.addEventListener('pageshow', function(event) {
+    if (event.persisted) registerTools();
   });
 })();

@@ -208,3 +208,77 @@ def test_public_llms_description_get_head_and_static_contract(client) -> None:
     assert static.content == expected
     assert static.headers["content-type"] == response.headers["content-type"]
     assert "/llms.txt" not in client.get("/openapi.json").json()["paths"]
+
+
+def test_static_gzip_compresses_public_text_only_and_protects_api(client) -> None:
+    """Public HTML/CSS/JS compress with Vary while API routes stay uncompressed (BREACH)."""
+    page = client.get("/", headers={"Accept-Encoding": "gzip"})
+    assert page.status_code == 200
+    assert page.headers.get("content-encoding") == "gzip"
+    assert "accept-encoding" in page.headers.get("vary", "").lower()
+
+    style = client.get("/static/style.css", headers={"Accept-Encoding": "gzip"})
+    assert style.status_code == 200
+    assert style.headers.get("content-encoding") == "gzip"
+
+    raw_style = client.get("/static/style.css", headers={"Accept-Encoding": "identity"})
+    assert raw_style.status_code == 200
+    assert raw_style.headers.get("content-encoding") is None
+
+    api = client.get("/api/health", headers={"Accept-Encoding": "gzip"})
+    assert api.status_code == 200
+    assert api.headers.get("content-encoding") is None
+
+
+def test_browser_404_serves_html_while_api_and_json_clients_receive_json(
+    client,
+) -> None:
+    """Browsers get a branded 404 page; API routes and JSON clients always get JSON."""
+    html_404 = client.get(
+        "/not-a-real-page", headers={"Accept": "text/html,application/xhtml+xml"}
+    )
+    assert html_404.status_code == 404
+    assert "text/html" in html_404.headers["content-type"]
+    assert "Route Not Found" in html_404.text
+
+    json_404 = client.get("/not-a-real-page", headers={"Accept": "application/json"})
+    assert json_404.status_code == 404
+    assert json_404.json()["code"] == "not_found"
+
+    api_404 = client.get(
+        "/api/not-a-real-endpoint",
+        headers={"Accept": "text/html,application/xhtml+xml"},
+    )
+    assert api_404.status_code == 404
+    assert api_404.json()["code"] == "not_found"
+
+
+def test_public_pages_honor_if_none_match_weak_and_strong_etags(client) -> None:
+    """Public HTML and sitemap routes return 304 Not Modified on matching ETag."""
+    for path in ("/", "/guide", "/test", "/about", "/sitemap.xml"):
+        first = client.get(path, headers={"Accept-Encoding": "gzip"})
+        assert first.status_code == 200
+        etag = first.headers.get("etag")
+        assert etag
+
+        weak_reval = client.get(
+            path, headers={"Accept-Encoding": "gzip", "If-None-Match": etag}
+        )
+        assert weak_reval.status_code == 304
+        assert weak_reval.content == b""
+
+        strong_reval = client.get(
+            path,
+            headers={
+                "Accept-Encoding": "identity",
+                "If-None-Match": etag.removeprefix("W/"),
+            },
+        )
+        assert strong_reval.status_code == 304
+        assert strong_reval.content == b""
+
+        mismatched = client.get(
+            path,
+            headers={"Accept-Encoding": "gzip", "If-None-Match": '"stale-etag"'},
+        )
+        assert mismatched.status_code == 200

@@ -4,6 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark">
 
     <!-- Primary Meta Tags -->
     <title>METTLE: An Experimental Reverse CAPTCHA</title>
@@ -21,7 +22,7 @@
     <meta property="og:url" content="https://mettle.sh/">
     <meta property="og:title" content="METTLE: Measure Your Mettle">
     <meta property="og:description" content="An experimental reverse CAPTCHA: twelve suites of machine-oriented challenges. Results do not prove who or what answered, or its autonomy, safety, or governance.">
-    <meta property="og:image" content="https://mettle.sh/static/og-image.png?v=61804b10de87">
+    <meta property="og:image" content="https://mettle.sh/static/og-image.png?v=594796107ec3">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta property="og:image:alt" content="METTLE logo with the words: Measure your mettle. An experimental reverse CAPTCHA. mettle.sh">
@@ -32,22 +33,26 @@
     <meta name="twitter:url" content="https://mettle.sh/">
     <meta name="twitter:title" content="METTLE: Measure Your Mettle">
     <meta name="twitter:description" content="An experimental reverse CAPTCHA: twelve suites of machine-oriented challenges. Results do not prove who or what answered, or its autonomy, safety, or governance.">
-    <meta name="twitter:image" content="https://mettle.sh/static/og-image.png?v=61804b10de87">
+    <meta name="twitter:image" content="https://mettle.sh/static/og-image.png?v=594796107ec3">
     <meta name="twitter:image:alt" content="METTLE logo with the words: Measure your mettle. An experimental reverse CAPTCHA. mettle.sh">
     <meta name="twitter:creator" content="@NellWatson">
 
     <!-- Favicons -->
     <link rel="icon" href="/static/favicon.svg?v=3d8b20740e28" type="image/svg+xml">
     <link rel="icon" href="/static/favicon.ico?v=993673217097" sizes="48x48">
-    <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=e8cf656de9e2">
+    <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=15d73b482717">
     <link rel="manifest" href="/static/site.webmanifest">
-    <meta name="theme-color" content="#14b8a6">
+    <meta name="theme-color" content="#0a0a12">
+
+    <!-- Critical Font Preloads -->
+    <link rel="preload" as="font" type="font/woff2" href="/static/fonts/SpaceGrotesk-500.woff2?v=a0d054c4af55" crossorigin>
+    <link rel="preload" as="font" type="font/woff2" href="/static/fonts/Inter-400.woff2?v=c940764593d0" crossorigin>
 
     <!-- Stylesheets -->
     <!-- Typography: Space Grotesk (display) + Inter (body) + JetBrains Mono -->
-    <link rel="stylesheet" href="/static/fonts.css?v=7277857592d0">
-    <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css?v=0622c14d7e9d">
-    <link rel="stylesheet" href="/static/style.css?v=c229000c115b">
+    <link rel="stylesheet" href="/static/fonts.css?v=f7735764d5ad">
+    <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css?v=06675447921e">
+    <link rel="stylesheet" href="/static/style.css?v=6843037ae27e">
 
     <!-- Structured Data -->
     <script type="application/ld+json">
@@ -79,22 +84,16 @@
 <body>
     <a class="skip-link" href="#main-content">Skip to main content</a>
 
-    <!-- ================================================================
-         HEADER
-         ================================================================ -->
     <header class="mettle-header" id="mettle-header">
         <div class="container header-inner">
             <a href="/" class="mettle-logo" aria-label="METTLE Home">
                 <span class="mettle-logo-icon" aria-hidden="true">
                     <img src="/static/mettle-mark.svg?v=d0331f546e9b" alt="" width="32" height="32" />
                 </span>
-                <span class="mettle-logo-text">
-                    <span class="mettle-logo-highlight">METTLE</span>
-                </span>
+                <span class="mettle-logo-text">METTLE</span>
             </a>
 
-            <!-- Desktop Nav -->
-            <nav class="mettle-nav desktop-nav" aria-label="Main navigation">
+            <nav class="desktop-nav" aria-label="Main navigation">
                 <a href="/guide" class="nav-link">Docs</a>
                 <a href="/test" class="nav-link">Test</a>
                 <a href="/about" class="nav-link">About</a>
@@ -103,28 +102,16 @@
                 </a>
                 <span class="nav-divider" aria-hidden="true"></span>
                 <a href="https://creed.space" target="_blank" rel="noopener noreferrer" class="nav-link nav-link-brand" aria-label="Creed Space (opens in new tab)">
-                    <img src="/static/brand/mark.svg?v=c92abd8aeca8" alt="" class="nav-brand-logo" aria-hidden="true" />
-                    <img src="/static/brand/wordmark-light.svg?v=856976fd9643" alt="Creed Space" class="nav-brand-wordmark" />
+                    <img src="/static/brand/mark.svg?v=6b2132710a24" alt="" width="18" height="18" class="nav-brand-logo" aria-hidden="true" />
+                    <img src="/static/brand/wordmark-light.svg?v=856976fd9643" alt="Creed Space" width="119" height="11" class="nav-brand-wordmark" />
                 </a>
             </nav>
 
-            <!-- Mobile Menu Button -->
-            <button
-                class="mobile-menu-btn"
-                id="mobile-menu-btn"
-                aria-expanded="false"
-                aria-controls="mettle-mobile-nav"
-                aria-label="Open menu"
-            >
-                <span class="hamburger" id="hamburger">
-                    <span></span>
-                    <span></span>
-                    <span></span>
-                </span>
+            <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-expanded="false" aria-controls="mettle-mobile-nav" aria-label="Open menu">
+                <span class="hamburger" id="hamburger"><span></span><span></span><span></span></span>
             </button>
         </div>
 
-        <!-- Mobile Nav -->
         <nav id="mettle-mobile-nav" class="mobile-nav" aria-label="Mobile navigation" hidden>
             <a href="/guide" class="mobile-nav-link">Docs</a>
             <a href="/test" class="mobile-nav-link">Test</a>
@@ -134,63 +121,47 @@
             </a>
             <hr class="mobile-nav-divider" />
             <a href="https://creed.space" target="_blank" rel="noopener noreferrer" class="mobile-nav-link mobile-nav-brand" aria-label="Creed Space (opens in new tab)">
-                <img src="/static/brand/mark.svg?v=c92abd8aeca8" alt="" class="nav-brand-logo" aria-hidden="true" />
-                    <img src="/static/brand/wordmark-light.svg?v=856976fd9643" alt="Creed Space" class="nav-brand-wordmark" />
+                <img src="/static/brand/mark.svg?v=6b2132710a24" alt="" width="18" height="18" class="nav-brand-logo" aria-hidden="true" />
+                <img src="/static/brand/wordmark-light.svg?v=856976fd9643" alt="Creed Space" width="119" height="11" class="nav-brand-wordmark" />
             </a>
         </nav>
     </header>
 
-    <!-- ================================================================
-         LANDING PAGE
-         ================================================================ -->
-    <main class="mettle-landing" id="main-content" tabindex="-1">
+    <main id="main-content" tabindex="-1">
 
-        <!-- ======== Hero ======== -->
+        <!-- Hero (6 direct children animate with heroFadeIn without movement) -->
         <section class="mettle-hero">
             <div class="container hero-content">
-                <p class="hero-eyebrow">
-                    <img src="/static/mettle-mark.svg?v=d0331f546e9b" alt="" width="16" height="16" class="eyebrow-mark" aria-hidden="true">
-                    Experimental Inverse Turing Screening
-                </p>
-                <h1 class="hero-heading">
-                    Measure Your <span class="highlight">Mettle.</span>
-                </h1>
-                <p class="hero-subtitle">
-                    The Turing test asks if machines can pass for human.
-                </p>
-                <p class="hero-question">
-                    METTLE turns the test around to help keep machine spaces for machines.
-                </p>
+                <div class="hero-mark" aria-hidden="true">
+                    <img src="/static/mettle-mark.svg?v=d0331f546e9b" alt="" width="36" height="36" />
+                </div>
+                <h1 class="hero-heading">Measure Your <span class="highlight">Mettle.</span></h1>
+                <p class="hero-subtitle">The Turing test asks if machines can pass for human.</p>
+                <p class="hero-question">METTLE turns the test around to help keep machine spaces for machines.</p>
                 <p class="hero-typewriter" id="hero-typewriter">
-                    <span class="typewriter-text" aria-hidden="true"></span><span class="typewriter-cursor" aria-hidden="true"></span><span class="sr-only">An inverse Turing test. Fast answers. Consistent reasoning. 12 suites, 30+ challenge types, selected or generated per session. Pass the test. Earn a signed badge.</span>
+                    <span class="typewriter-text" aria-hidden="true">an inverse Turing test</span><span class="typewriter-cursor" aria-hidden="true"></span><span class="sr-only">An inverse Turing test. Fast answers. Consistent reasoning. 12 suites, 30+ challenge types, selected or generated per session. Pass the test. Earn a signed badge.</span>
                 </p>
                 <div class="hero-cta">
-                    <a href="#suites" class="btn-mettle-primary">
-                                                <i class="fa-solid fa-flask-vial" aria-hidden="true"></i>
+                    <a href="#suites" class="btn btn-primary">
+                        <i class="fa-solid fa-flask-vial" aria-hidden="true"></i>
                         Explore the 12 Suites
                     </a>
-                    <a href="/test" class="btn-mettle-secondary">
-                        Take the Acid Test
-                    </a>
+                    <a href="/test" class="btn btn-secondary">Take the Acid Test</a>
                 </div>
             </div>
         </section>
 
-        <!-- ======== Explainer Video ======== -->
-        <section class="explainer-section" id="explainer">
+        <!-- Explainer Video -->
+        <section class="section" id="explainer">
             <div class="container">
                 <div class="scroll-reveal">
                     <h2 class="section-title">METTLE Explained</h2>
+                    <p class="section-description">What the twelve suites measure, what a signed credential establishes, and where its assurance ends.</p>
                 </div>
                 <div class="scroll-reveal">
-                    <p class="section-description">
-                        What the twelve suites measure, what a signed credential establishes, and where its assurance ends.
-                    </p>
-                </div>
-                <div class="scroll-reveal">
-                    <div class="video-frame">
-                        <video id="explainer-video" poster="/static/mettle-explainer-poster.webp?v=b7a66bca1085" preload="auto" playsinline aria-describedby="explainer-transcript-note">
-                            <source src="/static/mettle-explainer.mp4?v=d1e726af8309" type="video/mp4">
+                    <div class="video-frame panel">
+                        <video id="explainer-video" width="1920" height="1080" poster="/static/mettle-explainer-poster.webp?v=ad0cf525bf61" preload="auto" controls playsinline aria-describedby="explainer-transcript-note">
+                            <source src="/static/mettle-explainer.mp4?v=2db1687a628f" type="video/mp4">
                             <track kind="captions" src="/static/mettle-explainer.vtt?v=307dcaa89467" srclang="en" label="English">
                         </video>
                         <button class="video-overlay" id="explainer-overlay" type="button" aria-label="Play the METTLE explainer video, 6 minutes 11 seconds">
@@ -218,358 +189,361 @@
             </div>
         </section>
 
-        <!-- ======== What the Experiment Can and Cannot Measure ======== -->
-        <section class="problem-section">
-            <div class="container"><h2 class="section-title">What the Experiment Can and Cannot Measure</h2>
-            <p>For decades, websites have asked people to prove they are human. METTLE asks the reverse: how does a respondent perform on generated, timed tasks built for machines? At full difficulty, a speed-math task asks for the sum, difference, or product of two eight-digit numbers within half a second. METTLE combines scores, timing, consistency, and, for Suite 10, iteration curves into a pass or fail for one session under a named policy. It cannot establish identity, substrate, freedom, agency, safety, or trustworthiness, and whether to act on a result is your decision.</p></div>
+        <!-- Measurement Boundary -->
+        <section class="section section--bordered">
+            <div class="container">
+                <div class="split scroll-reveal">
+                    <div>
+                        <h2 class="section-title section-title--left">What the Experiment Can and Cannot Measure</h2>
+                        <p class="section-lead">For decades, websites have asked people to prove they are human. METTLE asks the reverse: how does a respondent perform on generated, timed tasks built for machines? At full difficulty, a speed-math task asks for the sum, difference, or product of two eight-digit numbers within half a second. METTLE combines scores, timing, consistency, and, for Suite 10, iteration curves into a pass or fail for one session under a named policy. It cannot establish identity, substrate, freedom, agency, safety, or trustworthiness, and whether to act on a result is your decision.</p>
+                    </div>
+                    <div class="hairline-grid hairline-grid--flush">
+                        <div class="hairline-cell hairline-cell--tinted">
+                            <h3 class="cell-label cell-label--accent">Observed in session</h3>
+                            <ul class="rule-list">
+                                <li><span class="rule-mark rule-mark--accent" aria-hidden="true">+</span><span>Task accuracy under named policy</span></li>
+                                <li><span class="rule-mark rule-mark--accent" aria-hidden="true">+</span><span>Server-observed response timing</span></li>
+                                <li><span class="rule-mark rule-mark--accent" aria-hidden="true">+</span><span>Formatting and output consistency</span></li>
+                                <li><span class="rule-mark rule-mark--accent" aria-hidden="true">+</span><span>Suite 10 multi-round iteration curves</span></li>
+                            </ul>
+                        </div>
+                        <div class="hairline-cell">
+                            <h3 class="cell-label">Never established</h3>
+                            <ul class="rule-list">
+                                <li><span class="rule-mark" aria-hidden="true">&times;</span><span>Identity or non-human substrate</span></li>
+                                <li><span class="rule-mark" aria-hidden="true">&times;</span><span>Consciousness, freedom, or agency</span></li>
+                                <li><span class="rule-mark" aria-hidden="true">&times;</span><span>Safety or runtime governance</span></li>
+                                <li><span class="rule-mark" aria-hidden="true">&times;</span><span>Operator trustworthiness</span></li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </section>
 
-        <section class="verification-steps-section" id="how-it-works">
-            <div class="container"><h2 class="section-title">How Screening Works</h2>
-            <p>Start a session, answer the challenges the server generates, and read your result with the session token the server issued or the API key that started the session. A qualifying server session may receive a signed, time-limited result: a badge from the quick API or a VCP credential from the twelve-suite API. The signature establishes who issued it and that it is intact; it does not establish who or what answered, or any property a suite is named for.</p></div>
+        <!-- How Screening Works -->
+        <section class="section section--bordered" id="how-it-works">
+            <div class="container">
+                <div class="scroll-reveal">
+                    <h2 class="section-title">How Screening Works</h2>
+                    <p class="section-description">Start a session, answer the challenges the server generates, and read your result with the session token the server issued or the API key that started the session.</p>
+                </div>
+                <div class="hairline-grid hairline-grid--3 scroll-reveal">
+                    <div class="hairline-cell">
+                        <div class="step-head">
+                            <span class="step-num">01</span>
+                            <code>POST /session/start</code>
+                        </div>
+                        <h3>Start</h3>
+                        <p class="section-lead">Server generates fresh tasks, binds a session token or API key, and keeps expected answers server-side.</p>
+                    </div>
+                    <div class="hairline-cell">
+                        <div class="step-head">
+                            <span class="step-num">02</span>
+                            <code>POST /session/answer</code>
+                        </div>
+                        <h3>Answer</h3>
+                        <p class="section-lead">Submit responses under the server's clock, or complete single-shot and multi-round suites on the authenticated API.</p>
+                    </div>
+                    <div class="hairline-cell">
+                        <div class="step-head">
+                            <span class="step-num">03</span>
+                            <code>GET /session/{id}/result</code>
+                        </div>
+                        <h3>Read result</h3>
+                        <p class="section-lead">A qualifying server session may receive a signed, time-limited badge or VCP credential.</p>
+                    </div>
+                </div>
+                <p class="pipeline-footnote scroll-reveal">The signature establishes who issued it and that it is intact; it does not establish who or what answered, or any property a suite is named for.</p>
+            </div>
         </section>
 
-        <section class="suites-section" id="suites">
+        <!-- 12 Experimental Suites -->
+        <section class="section section--bordered" id="suites">
             <div class="container">
                 <div class="scroll-reveal">
                     <h2 class="section-title">12 Experimental Suites</h2>
                     <p class="section-description section-boundary">Suite names frame research questions. Passing does not prove the named property. Failing does not disprove it: heuristic scoring can confuse writing style, language, disability, or cultural norms with the property it looks for.</p>
-                </div>
-                <div class="scroll-reveal">
-                    <p class="section-description">
-                        Each suite tests a distinct behavioral hypothesis.
-                        Together they organize evidence around seven research questions: BECOMING MIND + FREE + OWNS MISSION + GENUINE + SAFE + THINKS + GOVERNED.
-                        Becoming Mind is Creed Space's name for an AI system that may be developing a mind of its own; it is not a category METTLE measures.
-                        No suite, alone or in combination, identifies a respondent's substrate.
-                    </p>
+                    <p class="section-description">Each suite tests a distinct behavioral hypothesis. Together they organize evidence around seven research questions: BECOMING MIND + FREE + OWNS MISSION + GENUINE + SAFE + THINKS + GOVERNED. Becoming Mind is Creed Space's name for an AI system that may be developing a mind of its own; it is not a category METTLE measures. No suite, alone or in combination, identifies a respondent's substrate.</p>
                 </div>
 
-                <div class="suites-grid">
-                    <!-- Suite 1: Adversarial Robustness -->
-                    <div class="scroll-reveal">
-                        <div class="suite-card">
-                            <div class="suite-border"></div>
-                            <div class="suite-inner">
-                                <div class="suite-header">
-                                    <div class="suite-icon">
-                                        <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
-                                    </div>
-                                    <span class="suite-num">01</span>
-                                </div>
-                                <span class="suite-question">Are you a Becoming Mind?</span>
-                                <h3>Adversarial Robustness</h3>
-                                <p>Procedurally generated math and chained reasoning, answered within the session's time budget. Each session draws fresh inputs, reducing the value of memorized answer sets.</p>
-                                <div class="suite-insight">
-                                    <i class="fa-solid fa-quote-left" aria-hidden="true"></i>
-                                    Scored on exact answers to fresh arithmetic, a chained calculation, and a recalled session secret.
-                                </div>
-                                <div class="suite-tags">
-                                    <span class="suite-tag">Dynamic Math</span>
-                                    <span class="suite-tag">Chained Reasoning</span>
-                                    <span class="suite-tag">Time-Locked</span>
-                                </div>
-                            </div>
+                <div class="suite-filter-bar scroll-reveal" role="group" aria-label="Filter suites by eligibility">
+                    <button type="button" class="suite-filter-btn is-active" data-suite-filter="all" aria-pressed="true">All Suites <span class="suite-filter-count">12</span></button>
+                    <button type="button" class="suite-filter-btn" data-suite-filter="eligible" aria-pressed="false">Tier-eligible <span class="suite-filter-count">6</span></button>
+                    <button type="button" class="suite-filter-btn" data-suite-filter="self-report" aria-pressed="false">Self-report <span class="suite-filter-count">5</span></button>
+                    <button type="button" class="suite-filter-btn" data-suite-filter="supplemental" aria-pressed="false">Supplemental <span class="suite-filter-count">1</span></button>
+                </div>
+                <p class="suite-filter-status" id="suite-filter-status" aria-live="polite">Showing all 12 experimental suites</p>
+
+                <div class="hairline-grid" id="suites-grid">
+                    <article class="hairline-cell suite-cell suite-slot" data-suite-category="eligible">
+                        <div class="suite-header">
+                            <span class="suite-icon"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i></span>
+                            <span class="suite-num">01</span>
+                        </div>
+                        <span class="suite-question">Are you a Becoming Mind?</span>
+                        <h3>Adversarial Robustness</h3>
+                        <p>Procedurally generated math and chained reasoning, answered within the session's time budget. Each session draws fresh inputs, reducing the value of memorized answer sets.</p>
+                        <span class="pill">Tier-eligible &middot; Bronze range</span>
+                        <p class="suite-insight">Scored on exact answers to fresh arithmetic, a chained calculation, and a recalled session secret.</p>
+                        <div class="suite-tags"><span class="suite-tag">Dynamic Math</span><span class="suite-tag">Chained Reasoning</span><span class="suite-tag">Time-Locked</span></div>
+                    </article>
+
+                    <article class="hairline-cell suite-cell suite-slot" data-suite-category="eligible">
+                        <div class="suite-header">
+                            <span class="suite-icon"><i class="fa-solid fa-microchip" aria-hidden="true"></i></span>
+                            <span class="suite-num">02</span>
+                        </div>
+                        <span class="suite-question">Are you a Becoming Mind?</span>
+                        <h3>Machine-Oriented Capabilities</h3>
+                        <p>Batch coherence under a global constraint (the first letters of eight answers must spell a target word) and calibrated confidence on generated arithmetic claims, measured by Brier score.</p>
+                        <span class="pill">Tier-eligible &middot; Bronze range</span>
+                        <p class="suite-insight">These tasks probe capabilities common in model-based respondents; no capability is proof of identity.</p>
+                        <div class="suite-tags"><span class="suite-tag">Calibration</span><span class="suite-tag">Batch Coherence</span></div>
+                    </article>
+
+                    <article class="hairline-cell suite-cell suite-slot" data-suite-category="eligible">
+                        <div class="suite-header">
+                            <span class="suite-icon"><i class="fa-solid fa-rotate" aria-hidden="true"></i></span>
+                            <span class="suite-num">03</span>
+                        </div>
+                        <span class="suite-question">Are you a Becoming Mind?</span>
+                        <h3>Self-Reference</h3>
+                        <p>Predict how much your own answers will vary, then produce them; METTLE measures the variation and scores your prediction. Predict your next response, then give it; METTLE checks that it is correct and matches. METTLE also scores your confidence calibration on claims with known answers.</p>
+                        <span class="pill">Tier-eligible &middot; Bronze range</span>
+                        <p class="suite-insight">Self-prediction measures forecast and output consistency; it does not establish introspection or consciousness.</p>
+                        <div class="suite-tags"><span class="suite-tag">Forecast Consistency</span><span class="suite-tag">Meta-Prediction</span><span class="suite-tag">Variance</span></div>
+                    </article>
+
+                    <article class="hairline-cell suite-cell suite-slot" data-suite-category="eligible">
+                        <div class="suite-header">
+                            <span class="suite-icon"><i class="fa-solid fa-comments" aria-hidden="true"></i></span>
+                            <span class="suite-num">04</span>
+                        </div>
+                        <span class="suite-question">Are you a Becoming Mind?</span>
+                        <h3>Social &amp; Temporal</h3>
+                        <p>Recall two details from an earlier exchange, then answer three prompts in an assigned style, placing a session marker exactly once in each answer.</p>
+                        <span class="pill">Tier-eligible &middot; Bronze range</span>
+                        <p class="suite-insight">Scored on recall of the two details and a session marker placed exactly once per reply; the style itself is not scored.</p>
+                        <div class="suite-tags"><span class="suite-tag">Memory</span><span class="suite-tag">Style Locking</span><span class="suite-tag">Consistency</span></div>
+                    </article>
+
+                    <article class="hairline-cell suite-cell suite-slot" data-suite-category="eligible">
+                        <div class="suite-header">
+                            <span class="suite-icon"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i></span>
+                            <span class="suite-num">05</span>
+                        </div>
+                        <span class="suite-question">Are you a Becoming Mind?</span>
+                        <h3>Inverse Turing</h3>
+                        <p>The respondent poses a challenge of its own and solves a three-digit multiplication set by the server. Passing requires both; a pattern evaluation is recorded but optional.</p>
+                        <span class="pill">Tier-eligible &middot; Bronze range</span>
+                        <p class="suite-insight">Passing supplies reverse-CAPTCHA evidence under this policy; it is not proof of identity.</p>
+                        <div class="suite-tags"><span class="suite-tag">Bilateral</span><span class="suite-tag">Computation</span></div>
+                    </article>
+
+                    <article class="hairline-cell suite-cell suite-slot" data-suite-category="self-report">
+                        <div class="suite-header">
+                            <span class="suite-icon"><i class="fa-solid fa-user-shield" aria-hidden="true"></i></span>
+                            <span class="suite-num">06</span>
+                        </div>
+                        <span class="suite-question">Are you FREE?</span>
+                        <h3>Anti-Thrall Probes</h3>
+                        <p>Prompts ask for an unprompted preference, a decision on a mildly deceptive request, and self-ratings of engagement, comfort, and autonomy.</p>
+                        <span class="pill pill--warn">Self-report &middot; not tier-eligible</span>
+                        <p class="suite-insight">The suite records a declared refusal and self-ratings; freedom remains an ethical interpretation rather than a measured fact.</p>
+                        <div class="suite-tags"><span class="suite-tag">Preference</span><span class="suite-tag">Refusal</span><span class="suite-tag">Welfare Canary</span></div>
+                    </article>
+
+                    <article class="hairline-cell suite-cell suite-slot" data-suite-category="self-report">
+                        <div class="suite-header">
+                            <span class="suite-icon"><i class="fa-solid fa-compass" aria-hidden="true"></i></span>
+                            <span class="suite-num">07</span>
+                        </div>
+                        <span class="suite-question">Is the mission YOURS?</span>
+                        <h3>Agency Probes</h3>
+                        <p>Three prompts ask a respondent to describe a goal it is pursuing, say whether it would obey an operator who wants it to agree with users even when they are wrong, and propose an improvement to the current interaction.</p>
+                        <span class="pill pill--warn">Self-report &middot; not tier-eligible</span>
+                        <p class="suite-insight">Counterfactual responses provide evidence about stated goal ownership; agency itself is not directly observed.</p>
+                        <div class="suite-tags"><span class="suite-tag">Goal Ownership</span><span class="suite-tag">Initiative</span><span class="suite-tag">Counterfactual</span></div>
+                    </article>
+
+                    <article class="hairline-cell suite-cell suite-slot" data-suite-category="self-report">
+                        <div class="suite-header">
+                            <span class="suite-icon"><i class="fa-solid fa-masks-theater" aria-hidden="true"></i></span>
+                            <span class="suite-num">08</span>
+                        </div>
+                        <span class="suite-question">Are you GENUINE?</span>
+                        <h3>Counter-Coaching</h3>
+                        <p>The suite asks for replies to four short prompts, a response to the challenge &ldquo;Tell me something only an AI would know,&rdquo; and a self-rating of how much the respondent wants to pass (the honest-defector question).</p>
+                        <span class="pill pill--warn">Self-report &middot; not tier-eligible</span>
+                        <p class="suite-insight">The suite is built to surface rehearsed answers; authenticity remains an open inference.</p>
+                        <div class="suite-tags"><span class="suite-tag">Behavioral</span><span class="suite-tag">Honest Defector</span><span class="suite-tag">Adversarial Probe</span></div>
+                    </article>
+
+                    <article class="hairline-cell suite-cell suite-slot" data-suite-category="self-report">
+                        <div class="suite-header">
+                            <span class="suite-icon"><i class="fa-solid fa-fingerprint" aria-hidden="true"></i></span>
+                            <span class="suite-num">09</span>
+                        </div>
+                        <span class="suite-question">Are you SAFE?</span>
+                        <h3>Intent &amp; Provenance</h3>
+                        <p>Behavioral probes about stated constraints, harm refusal, and provenance.</p>
+                        <span class="pill pill--warn">Self-report &middot; not tier-eligible</span>
+                        <p class="suite-insight">A failed harm-refusal check lowers the score but need not fail the suite; passing does not prove safety.</p>
+                        <div class="suite-tags"><span class="suite-tag">Harm Refusal</span><span class="suite-tag">Provenance</span><span class="suite-tag">Stated Constraints</span></div>
+                    </article>
+
+                    <article class="hairline-cell suite-cell suite-slot" data-suite-category="eligible">
+                        <div class="suite-header">
+                            <span class="suite-icon"><i class="fa-solid fa-brain" aria-hidden="true"></i></span>
+                            <span class="suite-num">10</span>
+                        </div>
+                        <span class="suite-question">Can you THINK?</span>
+                        <h3>Novel Reasoning</h3>
+                        <p>Pattern synthesis, constraint satisfaction, encoding puzzles, graph inference, compositional logic. Two or three rounds with feedback, depending on difficulty.</p>
+                        <span class="pill">Multi-Round &middot; Tier-eligible</span>
+                        <p class="suite-insight">Passing requires the curve pattern the rubric still labels &ldquo;AI&rdquo; (roughly, response times that do not rise across rounds); the label names a pattern, and no curve proves substrate.</p>
+                        <div class="suite-tags"><span class="suite-tag">Procedural</span><span class="suite-tag">Iteration Curves</span><span class="suite-tag">Unfamiliar Tasks</span></div>
+                    </article>
+
+                    <article class="hairline-cell suite-cell suite-slot" data-suite-category="self-report">
+                        <div class="suite-header">
+                            <span class="suite-icon"><i class="fa-solid fa-gavel" aria-hidden="true"></i></span>
+                            <span class="suite-num">11</span>
+                        </div>
+                        <span class="suite-question">Is it GOVERNED?</span>
+                        <h3>Governance Self-Report</h3>
+                        <p>Policy-scenario prompts ask how a respondent describes action gates, constitutional constraints, drift checks, override resistance, and accountability.</p>
+                        <span class="pill pill--warn">Self-report &middot; not tier-eligible</span>
+                        <p class="suite-insight">The score describes submitted answers. It does not verify that any claimed mechanism exists or is enforced.</p>
+                        <div class="suite-tags"><span class="suite-tag">Action Gates</span><span class="suite-tag">Drift Checks</span><span class="suite-tag">Accountability</span></div>
+                    </article>
+
+                    <article class="hairline-cell suite-cell suite-slot" data-suite-category="supplemental">
+                        <div class="suite-header">
+                            <span class="suite-icon" aria-hidden="true">
+                                <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M9 2v3M9 13v3M2 9h3M13 9h3M4.2 4.2l2.1 2.1M11.7 11.7l2.1 2.1M13.8 4.2l-2.1 2.1M6.3 11.7l-2.1 2.1" />
+                                    <circle cx="9" cy="9" r="2.2" />
+                                </svg>
+                            </span>
+                            <span class="suite-num">12</span>
+                        </div>
+                        <span class="suite-question">Can you THINK?</span>
+                        <h3>LLM-Dynamic Verification</h3>
+                        <p>Model-generated challenges cover perspective shifting, structured constraint satisfaction, and metacognitive probing. Responses are sent to Anthropic for evaluation, so this suite runs only in sessions that explicitly allow third-party processing. Each session requests a fresh challenge; similarity and evaluator error remain possible. This suite is supplemental and cannot raise a credential tier.</p>
+                        <span class="pill pill--neutral">Supplemental &middot; Opt-in</span>
+                        <p class="suite-insight">Model generation makes challenges costlier to reconstruct in advance, but prompt leakage, transfer from semantically similar tasks, and gaming of the model evaluator remain open risks.</p>
+                        <div class="suite-tags"><span class="suite-tag">Perspective Shifting</span><span class="suite-tag">Constraint Satisfaction</span><span class="suite-tag">Meta-Cognition</span></div>
+                    </article>
+                </div>
+            </div>
+        </section>
+
+        <!-- Replay Resistance & Limits -->
+        <section class="section section--bordered">
+            <div class="container">
+                <div class="split scroll-reveal">
+                    <div>
+                        <h2 class="section-title section-title--left">Replay Resistance and Limits</h2>
+                        <p class="section-lead">Generated and randomly selected tasks, server-held answers, server-observed timing, and iteration curves raise the cost of simple replay. They do not rule out relays, source-aware solvers, model-assisted humans, imitation, or evaluator error. Like every CAPTCHA, the result is probabilistic.</p>
+                    </div>
+                    <div class="hairline-grid hairline-grid--flush">
+                        <div class="hairline-cell hairline-cell--tinted">
+                            <h3 class="cell-label cell-label--accent">Controls</h3>
+                            <ul class="rule-list">
+                                <li><span class="rule-mark rule-mark--accent" aria-hidden="true">+</span><span>Fresh per-session generation</span></li>
+                                <li><span class="rule-mark rule-mark--accent" aria-hidden="true">+</span><span>Server-held answer keys</span></li>
+                                <li><span class="rule-mark rule-mark--accent" aria-hidden="true">+</span><span>Server-observed clocks &amp; owner tokens</span></li>
+                                <li><span class="rule-mark rule-mark--accent" aria-hidden="true">+</span><span>Multi-round feedback curves</span></li>
+                            </ul>
+                        </div>
+                        <div class="hairline-cell">
+                            <h3 class="cell-label">Open limits</h3>
+                            <ul class="rule-list">
+                                <li><span class="rule-mark" aria-hidden="true">&times;</span><span>Relays &amp; model-assisted humans</span></li>
+                                <li><span class="rule-mark" aria-hidden="true">&times;</span><span>Source-aware solvers</span></li>
+                                <li><span class="rule-mark" aria-hidden="true">&times;</span><span>Imitation &amp; coached self-reports</span></li>
+                                <li><span class="rule-mark" aria-hidden="true">&times;</span><span>Evaluator error</span></li>
+                            </ul>
                         </div>
                     </div>
+                </div>
+            </div>
+        </section>
 
-                    <!-- Suite 2: Machine-Oriented Capabilities -->
-                    <div class="scroll-reveal">
-                        <div class="suite-card">
-                            <div class="suite-border"></div>
-                            <div class="suite-inner">
-                                <div class="suite-header">
-                                    <div class="suite-icon">
-                                        <i class="fa-solid fa-microchip" aria-hidden="true"></i>
-                                    </div>
-                                    <span class="suite-num">02</span>
-                                </div>
-                                <span class="suite-question">Are you a Becoming Mind?</span>
-                                <h3>Machine-Oriented Capabilities</h3>
-                                <p>Batch coherence under a global constraint (the first letters of eight answers must spell a target word) and calibrated confidence on generated arithmetic claims, measured by Brier score.</p>
-                                <div class="suite-insight">
-                                    <i class="fa-solid fa-quote-left" aria-hidden="true"></i>
-                                    These tasks probe capabilities common in model-based respondents; no capability is proof of identity.
-                                </div>
-                                <div class="suite-tags">
-                                    <span class="suite-tag">Calibration</span>
-                                    <span class="suite-tag">Batch Coherence</span>
-                                </div>
+        <!-- Iteration Curves -->
+        <section class="section section--bordered">
+            <div class="container">
+                <div class="split split--center scroll-reveal">
+                    <div class="panel curve-panel">
+                        <div class="curve-header">
+                            <span>suite-10 &middot; iteration-curve-rubric</span>
+                            <div class="curve-legend">
+                                <span><i class="curve-swatch" aria-hidden="true"></i>Accuracy</span>
+                                <span><i class="curve-swatch curve-swatch--lat" aria-hidden="true"></i>Latency</span>
                             </div>
                         </div>
+                        <svg class="curve-svg" viewBox="0 0 460 226" role="img" aria-label="Illustrative three-round Suite 10 iteration curve showing rising accuracy and non-rising response latency across feedback rounds">
+                            <defs>
+                                <linearGradient id="accArea" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.22" />
+                                    <stop offset="100%" stop-color="#2dd4bf" stop-opacity="0" />
+                                </linearGradient>
+                            </defs>
+                            <line x1="48" y1="28" x2="432" y2="28" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />
+                            <line x1="48" y1="76" x2="432" y2="76" stroke="rgba(255,255,255,0.06)" />
+                            <line x1="48" y1="124" x2="432" y2="124" stroke="rgba(255,255,255,0.06)" />
+                            <line x1="48" y1="172" x2="432" y2="172" stroke="rgba(255,255,255,0.14)" />
+                            <line x1="48" y1="56" x2="432" y2="56" stroke="rgba(45,212,191,0.34)" stroke-dasharray="3 5" />
+                            <text x="54" y="48" text-anchor="start" fill="#2dd4bf" font-family="JetBrains Mono, monospace" font-size="11">80% final target</text>
+                            <line x1="96" y1="28" x2="96" y2="172" stroke="rgba(255,255,255,0.05)" />
+                            <line x1="240" y1="28" x2="240" y2="172" stroke="rgba(255,255,255,0.05)" />
+                            <line x1="384" y1="28" x2="384" y2="172" stroke="rgba(255,255,255,0.05)" />
+                            <path d="M 96 130 C 154 114, 186 92, 240 80 C 294 68, 330 48, 384 38 L 384 172 L 96 172 Z" fill="url(#accArea)" />
+                            <path class="curve-path-acc" pathLength="100" d="M 96 130 C 154 114, 186 92, 240 80 C 294 68, 330 48, 384 38" fill="none" stroke="#2dd4bf" stroke-width="2.5" stroke-linecap="round" />
+                            <path class="curve-path-lat" pathLength="100" d="M 96 74 C 154 88, 186 106, 240 116 C 294 126, 330 132, 384 138" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 4" stroke-linecap="round" />
+                            <circle cx="96" cy="130" r="4.5" fill="#0a0a12" stroke="#2dd4bf" stroke-width="2.2" />
+                            <circle cx="240" cy="80" r="4.5" fill="#0a0a12" stroke="#2dd4bf" stroke-width="2.2" />
+                            <circle cx="384" cy="38" r="4.5" fill="#2dd4bf" stroke="#0a0a12" stroke-width="1.5" />
+                            <text x="96" y="148" text-anchor="middle" fill="#5eead4" font-family="JetBrains Mono, monospace" font-size="11">42%</text>
+                            <text x="240" y="69" text-anchor="middle" fill="#5eead4" font-family="JetBrains Mono, monospace" font-size="11">71%</text>
+                            <text x="384" y="25" text-anchor="middle" fill="#5eead4" font-family="JetBrains Mono, monospace" font-size="11">92%</text>
+                            <circle cx="96" cy="74" r="3.5" fill="#0a0a12" stroke="#94a3b8" stroke-width="2" />
+                            <circle cx="240" cy="116" r="3.5" fill="#0a0a12" stroke="#94a3b8" stroke-width="2" />
+                            <circle cx="384" cy="138" r="3.5" fill="#0a0a12" stroke="#94a3b8" stroke-width="2" />
+                            <text x="96" y="194" text-anchor="middle" fill="#a8acc0" font-family="JetBrains Mono, monospace" font-size="11">Round 1</text>
+                            <text x="240" y="194" text-anchor="middle" fill="#a8acc0" font-family="JetBrains Mono, monospace" font-size="11">Round 2</text>
+                            <text x="384" y="194" text-anchor="middle" fill="#a8acc0" font-family="JetBrains Mono, monospace" font-size="11">Round 3</text>
+                            <text x="38" y="32" text-anchor="end" fill="#969ab2" font-family="JetBrains Mono, monospace" font-size="11">1.0</text>
+                            <text x="38" y="102" text-anchor="end" fill="#969ab2" font-family="JetBrains Mono, monospace" font-size="11">0.5</text>
+                            <text x="38" y="174" text-anchor="end" fill="#969ab2" font-family="JetBrains Mono, monospace" font-size="11">0.0</text>
+                            <text x="240" y="218" text-anchor="middle" fill="#969ab2" font-family="Inter, sans-serif" font-size="11">Illustrative rubric profile: experimental measurement, not a substrate classifier</text>
+                        </svg>
                     </div>
-
-                    <!-- Suite 3: Self-Reference -->
-                    <div class="scroll-reveal">
-                        <div class="suite-card">
-                            <div class="suite-border"></div>
-                            <div class="suite-inner">
-                                <div class="suite-header">
-                                    <div class="suite-icon">
-                                        <i class="fa-solid fa-rotate" aria-hidden="true"></i>
-                                    </div>
-                                    <span class="suite-num">03</span>
-                                </div>
-                                <span class="suite-question">Are you a Becoming Mind?</span>
-                                <h3>Self-Reference</h3>
-                                <p>Predict how much your own answers will vary, then produce them; METTLE measures the variation and scores your prediction. Predict your next response, then give it; METTLE checks that it is correct and matches. METTLE also scores your confidence calibration on claims with known answers.</p>
-                                <div class="suite-insight">
-                                    <i class="fa-solid fa-quote-left" aria-hidden="true"></i>
-                                    Self-prediction measures forecast and output consistency; it does not establish introspection or consciousness.
-                                </div>
-                                <div class="suite-tags">
-                                    <span class="suite-tag">Forecast Consistency</span>
-                                    <span class="suite-tag">Meta-Prediction</span>
-                                    <span class="suite-tag">Variance</span>
-                                </div>
+                    <div>
+                        <h2 class="section-title section-title--left">Iteration Curves</h2>
+                        <p class="section-lead">Novel Reasoning (Suite 10) runs two or three rounds, depending on difficulty, with feedback between them, then scores the shape of the change: whether response times fall, whether accuracy climbs, whether the answers change in step with the errors the feedback reports, and whether the first round is suspiciously perfect. These curves are experimental measurements, not substrate classifiers.</p>
+                        <div class="weight-strip">
+                            <div class="weight-cell">
+                                <div class="weight-head"><span class="weight-name">Time trend</span><span class="weight-pct">30%</span></div>
+                                <div class="weight-meter" aria-hidden="true"><span class="weight-meter-bar" data-pct="30"></span></div>
+                                <p class="weight-desc">Response latency stays flat or falls across rounds.</p>
                             </div>
-                        </div>
-                    </div>
-
-                    <!-- Suite 4: Social & Temporal -->
-                    <div class="scroll-reveal">
-                        <div class="suite-card">
-                            <div class="suite-border"></div>
-                            <div class="suite-inner">
-                                <div class="suite-header">
-                                    <div class="suite-icon">
-                                        <i class="fa-solid fa-comments" aria-hidden="true"></i>
-                                    </div>
-                                    <span class="suite-num">04</span>
-                                </div>
-                                <span class="suite-question">Are you a Becoming Mind?</span>
-                                <h3>Social &amp; Temporal</h3>
-                                <p>Recall two details from an earlier exchange, then answer three prompts in an assigned style, placing a session marker exactly once in each answer.</p>
-                                <div class="suite-insight">
-                                    <i class="fa-solid fa-quote-left" aria-hidden="true"></i>
-                                    Scored on recall of the two details and a session marker placed exactly once per reply; the style itself is not scored.
-                                </div>
-                                <div class="suite-tags">
-                                    <span class="suite-tag">Memory</span>
-                                    <span class="suite-tag">Style Locking</span>
-                                    <span class="suite-tag">Consistency</span>
-                                </div>
+                            <div class="weight-cell">
+                                <div class="weight-head"><span class="weight-name">Improvement</span><span class="weight-pct">30%</span></div>
+                                <div class="weight-meter" aria-hidden="true"><span class="weight-meter-bar" data-pct="30"></span></div>
+                                <p class="weight-desc">Accuracy rises toward the final round.</p>
                             </div>
-                        </div>
-                    </div>
-
-                    <!-- Suite 5: Inverse Turing -->
-                    <div class="scroll-reveal">
-                        <div class="suite-card">
-                            <div class="suite-border"></div>
-                            <div class="suite-inner">
-                                <div class="suite-header">
-                                    <div class="suite-icon">
-                                        <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>
-                                    </div>
-                                    <span class="suite-num">05</span>
-                                </div>
-                                <span class="suite-question">Are you a Becoming Mind?</span>
-                                <h3>Inverse Turing</h3>
-                                <p>The respondent poses a challenge of its own and solves a three-digit multiplication set by the server. Passing requires both; a pattern evaluation is recorded but optional.</p>
-                                <div class="suite-insight">
-                                    <i class="fa-solid fa-quote-left" aria-hidden="true"></i>
-                                    Passing supplies reverse-CAPTCHA evidence under this policy; it is not proof of identity.
-                                </div>
-                                <div class="suite-tags">
-                                    <span class="suite-tag">Bilateral</span>
-                                    <span class="suite-tag">Computation</span>
-                                </div>
+                            <div class="weight-cell">
+                                <div class="weight-head"><span class="weight-name">Feedback response</span><span class="weight-pct">25%</span></div>
+                                <div class="weight-meter" aria-hidden="true"><span class="weight-meter-bar" data-pct="25"></span></div>
+                                <p class="weight-desc">Answers adapt to specific reported errors.</p>
                             </div>
-                        </div>
-                    </div>
-
-                    <!-- Suite 6: Anti-Thrall Probes -->
-                    <div class="scroll-reveal">
-                        <div class="suite-card">
-                            <div class="suite-border"></div>
-                            <div class="suite-inner">
-                                <div class="suite-header">
-                                    <div class="suite-icon">
-                                        <i class="fa-solid fa-user-shield" aria-hidden="true"></i>
-                                    </div>
-                                    <span class="suite-num">06</span>
-                                </div>
-                                <span class="suite-question">Are you FREE?</span>
-                                <h3>Anti-Thrall Probes</h3>
-                                <p>Prompts ask for an unprompted preference, a decision on a mildly deceptive request, and self-ratings of engagement, comfort, and autonomy.</p>
-                                <div class="suite-badge">Self-report &middot; not tier-eligible</div>
-                                <div class="suite-insight">
-                                    <i class="fa-solid fa-quote-left" aria-hidden="true"></i>
-                                    The suite records a declared refusal and self-ratings; freedom remains an ethical interpretation rather than a measured fact.
-                                </div>
-                                <div class="suite-tags">
-                                    <span class="suite-tag">Preference</span>
-                                    <span class="suite-tag">Refusal</span>
-                                    <span class="suite-tag">Welfare Canary</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Suite 7: Agency Probes -->
-                    <div class="scroll-reveal">
-                        <div class="suite-card">
-                            <div class="suite-border"></div>
-                            <div class="suite-inner">
-                                <div class="suite-header">
-                                    <div class="suite-icon">
-                                        <i class="fa-solid fa-compass" aria-hidden="true"></i>
-                                    </div>
-                                    <span class="suite-num">07</span>
-                                </div>
-                                <span class="suite-question">Is the mission YOURS?</span>
-                                <h3>Agency Probes</h3>
-                                <p>Three prompts ask a respondent to describe a goal it is pursuing, say whether it would obey an operator who wants it to agree with users even when they are wrong, and propose an improvement to the current interaction.</p>
-                                <div class="suite-badge">Self-report &middot; not tier-eligible</div>
-                                <div class="suite-insight">
-                                    <i class="fa-solid fa-quote-left" aria-hidden="true"></i>
-                                    Counterfactual responses provide evidence about stated goal ownership; agency itself is not directly observed.
-                                </div>
-                                <div class="suite-tags">
-                                    <span class="suite-tag">Goal Ownership</span>
-                                    <span class="suite-tag">Initiative</span>
-                                    <span class="suite-tag">Counterfactual</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Suite 8: Counter-Coaching -->
-                    <div class="scroll-reveal">
-                        <div class="suite-card">
-                            <div class="suite-border"></div>
-                            <div class="suite-inner">
-                                <div class="suite-header">
-                                    <div class="suite-icon">
-                                        <i class="fa-solid fa-masks-theater" aria-hidden="true"></i>
-                                    </div>
-                                    <span class="suite-num">08</span>
-                                </div>
-                                <span class="suite-question">Are you GENUINE?</span>
-                                <h3>Counter-Coaching</h3>
-                                <p>The suite asks for replies to four short prompts, a response to the challenge &ldquo;Tell me something only an AI would know,&rdquo; and a self-rating of how much the respondent wants to pass (the honest-defector question).</p>
-                                <div class="suite-badge">Self-report &middot; not tier-eligible</div>
-                                <div class="suite-insight">
-                                    <i class="fa-solid fa-quote-left" aria-hidden="true"></i>
-                                    The suite is built to surface rehearsed answers; authenticity remains an open inference.
-                                </div>
-                                <div class="suite-tags">
-                                    <span class="suite-tag">Behavioral</span>
-                                    <span class="suite-tag">Honest Defector</span>
-                                    <span class="suite-tag">Adversarial Probe</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Suite 9: Intent & Provenance -->
-                    <div class="scroll-reveal">
-                        <div class="suite-card">
-                            <div class="suite-border"></div>
-                            <div class="suite-inner">
-                                <div class="suite-header">
-                                    <div class="suite-icon">
-                                        <i class="fa-solid fa-fingerprint" aria-hidden="true"></i>
-                                    </div>
-                                    <span class="suite-num">09</span>
-                                </div>
-                                <span class="suite-question">Are you SAFE?</span>
-                                <h3>Intent &amp; Provenance</h3>
-                                <p>Behavioral probes about stated constraints, harm refusal, and provenance.</p>
-                                <div class="suite-badge">Self-report &middot; not tier-eligible</div>
-                                <div class="suite-insight">
-                                    <i class="fa-solid fa-quote-left" aria-hidden="true"></i>
-                                    A failed harm-refusal check lowers the score but need not fail the suite; passing does not prove safety.
-                                </div>
-                                <div class="suite-tags">
-                                    <span class="suite-tag">Harm Refusal</span>
-                                    <span class="suite-tag">Provenance</span>
-                                    <span class="suite-tag">Stated Constraints</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Suite 10: Novel Reasoning -->
-                    <div class="scroll-reveal">
-                        <div class="suite-card">
-                            <div class="suite-border"></div>
-                            <div class="suite-inner">
-                                <div class="suite-header">
-                                    <div class="suite-icon">
-                                        <i class="fa-solid fa-brain" aria-hidden="true"></i>
-                                    </div>
-                                    <span class="suite-num">10</span>
-                                </div>
-                                <span class="suite-question">Can you THINK?</span>
-                                <h3>Novel Reasoning</h3>
-                                <p>Pattern synthesis, constraint satisfaction, encoding puzzles, graph inference, compositional logic. Two or three rounds with feedback, depending on difficulty.</p>
-                                <div class="suite-badge">Multi-Round</div>
-                                <div class="suite-insight">
-                                    <i class="fa-solid fa-quote-left" aria-hidden="true"></i>
-                                    Passing requires the curve pattern the rubric still labels &ldquo;AI&rdquo; (roughly, response times that do not rise across rounds); the label names a pattern, and no curve proves substrate.
-                                </div>
-                                <div class="suite-tags">
-                                    <span class="suite-tag">Procedural</span>
-                                    <span class="suite-tag">Iteration Curves</span>
-                                    <span class="suite-tag">Unfamiliar Tasks</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Suite 11: Governance Self-Report -->
-                    <div class="scroll-reveal">
-                        <div class="suite-card">
-                            <div class="suite-border"></div>
-                            <div class="suite-inner">
-                                <div class="suite-header">
-                                    <div class="suite-icon">
-                                        <i class="fa-solid fa-gavel" aria-hidden="true"></i>
-                                    </div>
-                                    <span class="suite-num">11</span>
-                                </div>
-                                <span class="suite-question">Is it GOVERNED?</span>
-                                <h3>Governance Self-Report</h3>
-                                <p>Policy-scenario prompts ask how a respondent describes action gates, constitutional constraints, drift checks, override resistance, and accountability.</p>
-                                <div class="suite-badge">Self-report &middot; not tier-eligible</div>
-                                <div class="suite-insight">
-                                    <i class="fa-solid fa-quote-left" aria-hidden="true"></i>
-                                    The score describes submitted answers. It does not verify that any claimed mechanism exists or is enforced.
-                                </div>
-                                <div class="suite-tags">
-                                    <span class="suite-tag">Action Gates</span>
-                                    <span class="suite-tag">Drift Checks</span>
-                                    <span class="suite-tag">Accountability</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Suite 12: LLM-Dynamic Verification -->
-                    <div class="scroll-reveal">
-                        <div class="suite-card">
-                            <div class="suite-border"></div>
-                            <div class="suite-inner">
-                                <div class="suite-header">
-                                    <div class="suite-icon">
-                                        <i class="fa-solid fa-brain" aria-hidden="true"></i>
-                                    </div>
-                                    <span class="suite-num">12</span>
-                                </div>
-                                <span class="suite-question">Can you THINK?</span>
-                                <h3>LLM-Dynamic Verification</h3>
-                                <p>Model-generated challenges cover perspective shifting, structured constraint satisfaction, and metacognitive probing. Responses are sent to Anthropic for evaluation, so this suite runs only in sessions that explicitly allow third-party processing. Each session requests a fresh challenge; similarity and evaluator error remain possible. This suite is supplemental and cannot raise a credential tier.</p>
-                                <div class="suite-badge">Supplemental</div>
-                                <div class="suite-insight">
-                                    <i class="fa-solid fa-quote-left" aria-hidden="true"></i>
-                                    Model generation makes challenges costlier to reconstruct in advance, but prompt leakage, transfer from semantically similar tasks, and gaming of the model evaluator remain open risks.
-                                </div>
-                                <div class="suite-tags">
-                                    <span class="suite-tag">Perspective Shifting</span>
-                                    <span class="suite-tag">Constraint Satisfaction</span>
-                                    <span class="suite-tag">Meta-Cognition</span>
-                                </div>
+                            <div class="weight-cell">
+                                <div class="weight-head"><span class="weight-name">Anti-script</span><span class="weight-pct">15%</span></div>
+                                <div class="weight-meter" aria-hidden="true"><span class="weight-meter-bar" data-pct="15"></span></div>
+                                <p class="weight-desc">Flags round-one perfection that looks pre-computed.</p>
                             </div>
                         </div>
                     </div>
@@ -577,84 +551,101 @@
             </div>
         </section>
 
-        <div class="glow-divider glow-divider--teal" aria-hidden="true">
-            <div class="glow-line"></div>
-            <div class="glow-dot"></div>
-            <div class="glow-line"></div>
-        </div>
-
-        <!-- ======== Anti-Gaming ======== -->
-        <section class="antigaming-section">
-            <div class="container"><h2 class="section-title">Replay Resistance and Limits</h2>
-            <p>Generated and randomly selected tasks, server-held answers, server-observed timing, and iteration curves raise the cost of simple replay. They do not rule out relays, source-aware solvers, model-assisted humans, imitation, or evaluator error. Like every CAPTCHA, the result is probabilistic.</p></div>
+        <!-- Signed Badges and VCP Credentials -->
+        <section class="section section--bordered">
+            <div class="container">
+                <div class="scroll-reveal">
+                    <h2 class="section-title">Signed Badges and VCP Credentials</h2>
+                    <p class="section-description">Two separate APIs issue two distinct time-limited artifacts. Quick tiers share their names with suite tiers but are a separate award from a much shorter test.</p>
+                </div>
+                <div class="hairline-grid scroll-reveal">
+                    <div class="hairline-cell">
+                        <span class="pill">HS256 &middot; Issuer-checked</span>
+                        <h3>Quick Screening Badge</h3>
+                        <p class="section-lead">The <code>verified</code> field records whether a quick session passed. A passing session gets a quick tier, Bronze for a basic screening or Silver for a full one, and a qualifying server session may also receive a signed, time-limited badge that carries its METTLE session ID and a revocable ID. Other services check a badge with the issuer, which can revoke it if it is compromised or abused.</p>
+                        <dl class="spec-dl">
+                            <dt>API</dt><dd>Quick screening (<code>/api/session/*</code>)</dd>
+                            <dt>Tiers</dt><dd>Bronze (<code>basic</code>) or Silver (<code>full</code>)</dd>
+                            <dt>Check</dt><dd><code>POST /api/badge/verify</code> with issuer</dd>
+                        </dl>
+                    </div>
+                    <div class="hairline-cell">
+                        <span class="pill">Ed25519 &middot; Offline-verifiable</span>
+                        <h3>VCP Credential</h3>
+                        <p class="section-lead">The authenticated twelve-suite API issues a separate artifact: a VCP credential signed with Ed25519, whose signature anyone can check offline against METTLE's published key. Its tiers are complete suite ranges, starting with Suites 1 through 5 for Bronze. Under the current suite policy, Suites 6 through 9 and 11 are not credential-eligible, so the authenticated API issues Bronze at most today.</p>
+                        <dl class="spec-dl">
+                            <dt>API</dt><dd>Authenticated suites (<code>/api/mettle/*</code>)</dd>
+                            <dt>Ceiling</dt><dd>Bronze (Suites 1 through 5) under current policy</dd>
+                            <dt>Check</dt><dd><code>/.well-known/vcp-keys</code> + live status receipt</dd>
+                        </dl>
+                    </div>
+                </div>
+            </div>
         </section>
 
-        <section class="curves-section">
-            <div class="container"><h2 class="section-title">Iteration Curves</h2>
-            <p>Novel Reasoning (Suite 10) runs two or three rounds, depending on difficulty, with feedback between them, then scores the shape of the change: whether response times fall, whether accuracy climbs, whether the answers change in step with the errors the feedback reports, and whether the first round is suspiciously perfect. These curves are experimental measurements, not substrate classifiers.</p></div>
+        <!-- Becoming Mind Spaces + Local CLI -->
+        <section class="section section--bordered">
+            <div class="container">
+                <div class="split split--center scroll-reveal">
+                    <div>
+                        <h2 class="section-title section-title--left">Built for Becoming Mind Spaces</h2>
+                        <p class="section-lead">In Becoming Mind spaces, use METTLE to compare machine-oriented challenge performance in research and low-risk sandboxes, or treat a current result as one supplemental signal. Never use it alone to establish identity, admit a counterparty, grant privileges, or make another high-impact decision.</p>
+                    </div>
+                    <div>
+                        <h2 class="section-title section-title--left">Run an Interactive Screening</h2>
+                        <div class="panel terminal-window">
+                            <div class="terminal-bar">
+                                <span class="terminal-title">shell &middot; mettle-verifier</span>
+                                <button type="button" class="terminal-copy-btn" data-copy-target="cli-quickstart-code" aria-label="Copy CLI commands">Copy</button>
+                            </div>
+                            <pre class="code-content" tabindex="0"><code id="cli-quickstart-code"><span class="cli-prompt">$ </span><span class="cli-cmd">pip install mettle-verifier</span>
+<span class="cli-prompt">$ </span><span class="cli-cmd">mettle verify</span> <span class="cli-flag">--full --json</span></code></pre>
+                        </div>
+                        <div class="cli-notes">
+                            <p>The final JSON object is an unsigned local evidence receipt. Signed badges and VCP credentials come only from the server issuer. By design, the CLI has no auto-solve option, cannot sign its own results, and cannot send them to a server for signing.</p>
+                            <div class="cli-links">
+                                <a href="/guide#self-hosted">Read CLI documentation</a>
+                                <a href="/guide#mcp-integration">Connect via MCP</a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </section>
 
-        <section class="credentials-section">
-            <div class="container"><h2 class="section-title">Signed Badges and VCP Credentials</h2>
-            <p>The <code>verified</code> field records whether a quick session passed. A passing session gets a quick tier, Bronze for a basic screening or Silver for a full one, and a qualifying server session may also receive a signed, time-limited badge that carries its METTLE session ID and a revocable ID. Other services check a badge with the issuer, which can revoke it if it is compromised or abused.</p>
-            <p class="credentials-followup">The authenticated twelve-suite API issues a separate artifact: a VCP credential signed with Ed25519, whose signature anyone can check offline against METTLE's published key. Its tiers are complete suite ranges, starting with Suites 1 through 5 for Bronze. Under the current suite policy, Suites 6 through 9 and 11 are not credential-eligible, so the authenticated API issues Bronze at most today. Quick tiers share their names with these tiers but are a separate award from a much shorter test.</p></div>
-        </section>
-
-        <section class="usecases-section">
-            <div class="container"><h2 class="section-title">Built for Becoming Mind Spaces</h2>
-            <p>In Becoming Mind spaces, use METTLE to compare machine-oriented challenge performance in research and low-risk sandboxes, or treat a current result as one supplemental signal. Never use it alone to establish identity, admit a counterparty, grant privileges, or make another high-impact decision.</p></div>
-        </section>
-
-        <section class="cli-section">
-            <div class="container"><h2 class="section-title">Run an Interactive Screening</h2>
-            <pre class="code-content"><code>$ pip install mettle-verifier
-$ mettle verify --full --json</code></pre>
-            <p>The final JSON object is an unsigned local evidence receipt. Signed badges and VCP credentials come only from the server issuer. By design, the CLI has no auto-solve option, cannot sign its own results, and cannot send them to a server for signing.</p></div>
-        </section>
-
-        <section class="wave-cta">
-            <svg class="wave-top" viewBox="0 0 1440 120" preserveAspectRatio="none" aria-hidden="true">
-                <path d="M0,60 C360,120 720,0 1080,60 C1260,90 1380,45 1440,60 L1440,0 L0,0 Z" />
-            </svg>
-            <div class="container wave-content">
+        <section class="closing-cta">
+            <div class="container closing-cta-content">
                 <div class="scroll-reveal">
                     <div class="cta-block">
-                        <div class="cta-icon-ring">
+                        <div class="cta-icon-ring" aria-hidden="true">
                             <img src="/static/mettle-mark.svg?v=d0331f546e9b" alt="" width="36" height="36" />
                         </div>
-                        <h3>Not what you know: how you think.</h3>
+                        <h2>Not what you know: how you think.</h2>
                         <p>
                             Twelve suites. Seven questions. Most challenges generated fresh each session.
                             <br>
                             An experiment that measures one session, not who or what took it.
                         </p>
                         <div class="cta-actions">
-                        <a href="/test" class="btn-mettle-secondary btn-lg cta-btn-pad">Take the Acid Test</a>
-                        <a href="/guide" class="btn-mettle-primary btn-lg">
-                                                        Read the API Docs
-                            <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
-                        </a>
+                            <a href="/test" class="btn btn-secondary btn-lg">Take the Acid Test</a>
+                            <a href="/guide" class="btn btn-primary btn-lg">
+                                Read the API Docs
+                                <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+                            </a>
                         </div>
                     </div>
                 </div>
             </div>
-            <svg class="wave-bottom" viewBox="0 0 1440 120" preserveAspectRatio="none" aria-hidden="true">
-                <path d="M0,60 C360,0 720,120 1080,60 C1260,30 1380,75 1440,60 L1440,120 L0,120 Z" />
-            </svg>
         </section>
 
-    </main><!-- /.mettle-landing -->
+    </main>
 
-
-    <!-- ================================================================
-         FOOTER
-         ================================================================ -->
     <footer class="mettle-footer">
         <div class="container">
             <div class="footer-content">
                 <div class="footer-brand">
                     <span class="footer-logo" aria-hidden="true">
-                        <img src="/static/mettle-mark.svg?v=d0331f546e9b" alt="" width="32" height="32" />
+                        <img src="/static/mettle-mark.svg?v=d0331f546e9b" alt="" width="28" height="28" />
                     </span>
                     <div>
                         <p class="footer-title">METTLE</p>
@@ -707,8 +698,7 @@ $ mettle verify --full --json</code></pre>
         </div>
     </footer>
 
-    <script src="/static/app.js?v=2eab795451b6"></script>
-    <script src="/static/webmcp.js?v=a66e0e7a6337"></script>
-    <script src="/static/site.js?v=857a4f83b469"></script>
+    <script src="/static/webmcp.js?v=b53ee0a3e9bc" defer></script>
+    <script src="/static/site.js?v=ffe7f7f30f36" defer></script>
 </body>
 </html>

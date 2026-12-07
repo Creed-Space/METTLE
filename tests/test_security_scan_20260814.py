@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from mettle.challenge_adapter import ChallengeAdapter
 from mettle.session_manager import SessionManager
@@ -62,7 +64,7 @@ def test_completely_wrong_final_novel_round_cannot_pass() -> None:
 
 def test_self_report_suites_are_never_tier_evidence() -> None:
     """Caller-authored preferences or governance claims cannot raise a tier."""
-    generators = {
+    generators: dict[str, Callable[[], tuple[dict[str, Any], dict[str, Any]]]] = {
         "anti-thrall": ChallengeAdapter.generate_anti_thrall,
         "agency": ChallengeAdapter.generate_agency,
         "counter-coaching": ChallengeAdapter.generate_counter_coaching,

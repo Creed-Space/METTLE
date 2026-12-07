@@ -2,12 +2,14 @@
 """Generate favicon and Open Graph images for METTLE."""
 
 import os
+import shutil
+import subprocess  # nosec B404
+import tempfile
 from pathlib import Path
-from typing import Any
 
 # Try to import PIL, fallback to cairosvg if available
 try:
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image
 
     HAS_PIL = True
 except ImportError:
@@ -24,17 +26,14 @@ except ImportError:
 
 STATIC_DIR = Path(__file__).parent.parent / "static"
 
-# SVG source for favicon
-FAVICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <rect width="100" height="100" rx="20" fill="#0f172a"/>
-  <path d="M20 75V25l20 25 20-25 20 25 20-25v50"
-        stroke="#6366f1" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="75" cy="30" r="8" fill="#22c55e"/>
-</svg>"""
+
+def _favicon_svg_bytes() -> bytes:
+    """Read the canonical Witnessed Flame favicon SVG from static/."""
+    return (STATIC_DIR / "favicon.svg").read_bytes()
 
 
 def generate_favicon_pngs():
-    """Generate PNG favicons from SVG using cairosvg."""
+    """Generate PNG favicons from static/favicon.svg using cairosvg."""
     if not HAS_CAIRO:
         print("cairosvg not installed. Install with: pip install cairosvg")
         print("Skipping PNG favicon generation.")
@@ -48,11 +47,12 @@ def generate_favicon_pngs():
         "favicon-512.png": 512,
         "apple-touch-icon.png": 180,
     }
+    svg_bytes = _favicon_svg_bytes()
 
     for filename, size in sizes.items():
         output_path = STATIC_DIR / filename
         cairosvg.svg2png(
-            bytestring=FAVICON_SVG.encode(),
+            bytestring=svg_bytes,
             write_to=str(output_path),
             output_width=size,
             output_height=size,
@@ -88,96 +88,94 @@ def generate_favicon_ico():
         print("No PNG files found for ICO generation. Run generate_favicon_pngs first.")
 
 
-def generate_og_image():
-    """Generate Open Graph image (1200x630)."""
-    if not HAS_PIL:
-        print("Pillow not installed. Skipping OG image generation.")
+def _optimize_png(path: Path) -> None:
+    """Lossily-imperceptibly optimize a generated PNG with pngquant when available."""
+    pngquant = shutil.which("pngquant")
+    if not pngquant:
         return
-
-    width, height = 1200, 630
-    bg_color = (15, 23, 42)  # #0f172a
-    purple = (99, 102, 241)  # #6366f1
-    green = (34, 197, 94)  # #22c55e
-    white = (255, 255, 255)
-    gray = (148, 163, 184)  # #94a3b8
-
-    img = Image.new("RGB", (width, height), bg_color)
-    draw = ImageDraw.Draw(img)
-
-    # Pillow's fallback font has a different concrete type from TrueType fonts.
-    title_font: Any
-    subtitle_font: Any
-    small_font: Any
-
-    # Try to load fonts
-    try:
-        # macOS system fonts
-        title_font = ImageFont.truetype(
-            "/System/Library/Fonts/Supplemental/Arial Bold.ttf", 100
-        )
-        subtitle_font = ImageFont.truetype(
-            "/System/Library/Fonts/Supplemental/Arial Bold.ttf", 36
-        )
-        small_font = ImageFont.truetype(
-            "/System/Library/Fonts/Supplemental/Arial.ttf", 28
-        )
-    except OSError:
-        try:
-            # Linux system fonts
-            title_font = ImageFont.truetype(
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 100
-            )
-            subtitle_font = ImageFont.truetype(
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 36
-            )
-            small_font = ImageFont.truetype(
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 28
-            )
-        except OSError:
-            # Fallback to default
-            title_font = ImageFont.load_default()
-            subtitle_font = ImageFont.load_default()
-            small_font = ImageFont.load_default()
-            print("Using default font - install system fonts for better results")
-
-    # Draw the stylized M logo on the right
-    logo_x, logo_y = 900, 180
-    logo_size = 250
-    draw.rounded_rectangle(
-        [logo_x, logo_y, logo_x + logo_size, logo_y + logo_size],
-        radius=40,
-        fill=bg_color,
-        outline=purple,
-        width=4,
+    subprocess.run(  # nosec B603
+        [
+            pngquant,
+            "--quality=85-98",
+            "--speed",
+            "1",
+            "--strip",
+            "--force",
+            "--output",
+            str(path),
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
     )
 
-    # Draw verification checkmark circle
-    check_x = logo_x + logo_size - 50
-    check_y = logo_y + 30
-    draw.ellipse([check_x - 25, check_y - 25, check_x + 25, check_y + 25], fill=green)
 
-    # Draw M shape
-    m_points = [
-        (logo_x + 40, logo_y + logo_size - 50),
-        (logo_x + 40, logo_y + 50),
-        (logo_x + 85, logo_y + 100),
-        (logo_x + 125, logo_y + 50),
-        (logo_x + 165, logo_y + 100),
-        (logo_x + logo_size - 40, logo_y + 50),
-        (logo_x + logo_size - 40, logo_y + logo_size - 50),
-    ]
-    for i in range(len(m_points) - 1):
-        draw.line([m_points[i], m_points[i + 1]], fill=purple, width=12)
+def generate_og_image():
+    """Generate the obsidian Witnessed Flame Open Graph image (1200x630)."""
+    rsvg = shutil.which("rsvg-convert")
+    if not rsvg and not HAS_CAIRO:
+        print("Neither rsvg-convert nor cairosvg installed. Skipping OG image.")
+        return
 
-    # Draw text
-    draw.text((80, 200), "METTLE", fill=white, font=title_font)
-    draw.text((80, 320), "Measure your mettle.", fill=purple, font=subtitle_font)
-    draw.text((80, 380), "An experimental reverse CAPTCHA", fill=gray, font=small_font)
-    draw.text((80, 520), "mettle.sh", fill=gray, font=small_font)
-
-    # Save
+    mark_svg = (STATIC_DIR / "mettle-mark.svg").read_text(encoding="utf-8")
+    mark_inner = mark_svg[mark_svg.index(">") + 1 : mark_svg.rindex("</svg>")]
+    og_svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <radialGradient id="bgGlow" cx="28%" cy="50%" r="58%">
+      <stop offset="0%" stop-color="#14b8a6" stop-opacity="0.16"/>
+      <stop offset="55%" stop-color="#0f1222" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#0a0a12" stop-opacity="1"/>
+    </radialGradient>
+    <linearGradient id="horizon" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2dd4bf" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#2dd4bf" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#2dd4bf" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="panelFill" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#151828"/>
+      <stop offset="100%" stop-color="#0f111d"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="#0a0a12"/>
+  <rect width="1200" height="630" fill="url(#bgGlow)"/>
+  <rect x="40" y="40" width="1120" height="550" rx="24" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1"/>
+  <line x1="220" y1="40" x2="980" y2="40" stroke="url(#horizon)" stroke-width="1.5"/>
+  <line x1="220" y1="590" x2="980" y2="590" stroke="url(#horizon)" stroke-width="1.5"/>
+  <rect x="94" y="160" width="310" height="310" rx="52" fill="none" stroke="#2dd4bf" stroke-opacity="0.22" stroke-width="1.5"/>
+  <rect x="108" y="174" width="282" height="282" rx="44" fill="url(#panelFill)" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.5"/>
+  <line x1="150" y1="175" x2="348" y2="175" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1"/>
+  <g transform="translate(154 220) scale(1.9)">{mark_inner}</g>
+  <text x="460" y="218" fill="#2dd4bf" font-family="IBM Plex Sans, Inter, sans-serif" font-size="30" font-weight="600" letter-spacing="8">METTLE</text>
+  <text x="460" y="302" fill="#f1f5f9" font-family="Space Grotesk, Inter, sans-serif" font-size="68" font-weight="700" letter-spacing="-1.5">Measure your <tspan fill="#2dd4bf">mettle.</tspan></text>
+  <text x="460" y="366" fill="#9ca3b8" font-family="Inter, sans-serif" font-size="30" font-weight="400">An experimental reverse CAPTCHA</text>
+  <line x1="460" y1="432" x2="1104" y2="432" stroke="#ffffff" stroke-opacity="0.12" stroke-width="1"/>
+  <text x="460" y="482" fill="#2dd4bf" font-family="JetBrains Mono, monospace" font-size="24" font-weight="600">mettle.sh</text>
+  <text x="1104" y="482" text-anchor="end" fill="#94a3b8" font-family="JetBrains Mono, monospace" font-size="20" font-weight="500">12 SUITES  ·  ED25519 VCP  ·  CREED SPACE</text>
+</svg>
+"""
     og_path = STATIC_DIR / "og-image.png"
-    img.save(og_path, "PNG")
+    if rsvg:
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".svg", encoding="utf-8", delete=False
+        ) as handle:
+            handle.write(og_svg)
+            tmp_svg = Path(handle.name)
+        try:
+            subprocess.run(  # nosec B603
+                [rsvg, "-w", "1200", "-h", "630", str(tmp_svg), "-o", str(og_path)],
+                check=True,
+                capture_output=True,
+            )
+        finally:
+            tmp_svg.unlink(missing_ok=True)
+    else:
+        cairosvg.svg2png(
+            bytestring=og_svg.encode("utf-8"),
+            write_to=str(og_path),
+            output_width=1200,
+            output_height=630,
+        )
+    _optimize_png(og_path)
     print("Created og-image.png (1200x630)")
 
 

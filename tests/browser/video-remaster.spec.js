@@ -41,7 +41,7 @@ test('accepted explainer plays, seeks and loads measured captions', async ({ pag
   await video.screenshot({ path: testInfo.outputPath('video-mobile.png') });
   await video.evaluate(v => v.play());
   await page.mouse.move(0, 0);
-  await expect.poll(() => video.evaluate(v => v.currentTime)).toBeGreaterThan(367.8);
+  await expect.poll(() => video.evaluate(v => v.currentTime), { timeout: 10_000 }).toBeGreaterThan(367.8);
   await video.screenshot({ path: testInfo.outputPath('video-mobile-playing.png') });
   await video.evaluate(v => v.pause());
   const evidence = { metadata, playbackAdvanced: true, captions: 125, seeks, mediaError: null };

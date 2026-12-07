@@ -13,6 +13,7 @@ Tests cover:
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -262,7 +263,7 @@ class TestChallengeAdapter:
 
     def test_all_suite_generators_produce_client_server_pair(self) -> None:
         """Every suite generator returns a (client, server) tuple."""
-        generators = [
+        generators: list[Callable[[], tuple[dict[str, Any], dict[str, Any]]]] = [
             ChallengeAdapter.generate_adversarial,
             ChallengeAdapter.generate_native,
             ChallengeAdapter.generate_self_reference,

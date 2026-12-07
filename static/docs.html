@@ -4,6 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark">
 
     <!-- Primary Meta Tags -->
     <title>METTLE Documentation: Experimental Screening API</title>
@@ -21,7 +22,9 @@
     <meta property="og:url" content="https://mettle.sh/guide">
     <meta property="og:title" content="METTLE Documentation: Experimental Screening API">
     <meta property="og:description" content="Integrate experimental reverse-CAPTCHA screening: endpoints, credentials, MCP tools, and the assurance boundary. Results do not prove identity or trustworthiness.">
-    <meta property="og:image" content="https://mettle.sh/static/og-image.png?v=61804b10de87">
+    <meta property="og:image" content="https://mettle.sh/static/og-image.png?v=594796107ec3">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
     <meta property="og:image:alt" content="METTLE logo with the words: Measure your mettle. An experimental reverse CAPTCHA. mettle.sh">
     <meta property="og:site_name" content="METTLE">
 
@@ -30,40 +33,55 @@
     <meta name="twitter:url" content="https://mettle.sh/guide">
     <meta name="twitter:title" content="METTLE Documentation: Experimental Screening API">
     <meta name="twitter:description" content="Integrate experimental reverse-CAPTCHA screening: endpoints, credentials, MCP tools, and the assurance boundary. Results do not prove identity or trustworthiness.">
-    <meta name="twitter:image" content="https://mettle.sh/static/og-image.png?v=61804b10de87">
+    <meta name="twitter:image" content="https://mettle.sh/static/og-image.png?v=594796107ec3">
     <meta name="twitter:image:alt" content="METTLE logo with the words: Measure your mettle. An experimental reverse CAPTCHA. mettle.sh">
     <meta name="twitter:creator" content="@NellWatson">
 
     <!-- Favicons -->
     <link rel="icon" href="/static/favicon.svg?v=3d8b20740e28" type="image/svg+xml">
     <link rel="icon" href="/static/favicon.ico?v=993673217097" sizes="48x48">
-    <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=e8cf656de9e2">
+    <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=15d73b482717">
     <link rel="manifest" href="/static/site.webmanifest">
-    <meta name="theme-color" content="#14b8a6">
+    <meta name="theme-color" content="#0a0a12">
+
+    <!-- Critical Font Preloads -->
+    <link rel="preload" as="font" type="font/woff2" href="/static/fonts/SpaceGrotesk-500.woff2?v=a0d054c4af55" crossorigin>
+    <link rel="preload" as="font" type="font/woff2" href="/static/fonts/Inter-400.woff2?v=c940764593d0" crossorigin>
 
     <!-- Stylesheets -->
     <!-- Typography: Space Grotesk (display) + Inter (body) + JetBrains Mono -->
-    <link rel="stylesheet" href="/static/fonts.css?v=7277857592d0">
-    <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css?v=0622c14d7e9d">
-    <link rel="stylesheet" href="/static/style.css?v=c229000c115b">
-    <link rel="stylesheet" href="/static/docs.css?v=f27b93ca75b7">
+    <link rel="stylesheet" href="/static/fonts.css?v=f7735764d5ad">
+    <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css?v=06675447921e">
+    <link rel="stylesheet" href="/static/style.css?v=6843037ae27e">
+    <link rel="stylesheet" href="/static/docs.css?v=43e0f49d5879">
 
     <!-- Structured Data -->
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
-      "@type": "TechArticle",
-      "headline": "METTLE Documentation",
-      "description": "Integration guide for METTLE experimental reverse-CAPTCHA screening",
-      "url": "https://mettle.sh/guide",
-      "author": {
-        "@type": "Person",
-        "name": "Nell Watson"
-      },
-      "publisher": {
-        "@type": "Organization",
-        "name": "Creed Space"
-      }
+      "@graph": [
+        {
+          "@type": "TechArticle",
+          "headline": "METTLE Documentation",
+          "description": "Integration guide for METTLE experimental reverse-CAPTCHA screening",
+          "url": "https://mettle.sh/guide",
+          "author": {
+            "@type": "Person",
+            "name": "Nell Watson"
+          },
+          "publisher": {
+            "@type": "Organization",
+            "name": "Creed Space"
+          }
+        },
+        {
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": "METTLE", "item": "https://mettle.sh/"},
+            {"@type": "ListItem", "position": 2, "name": "Documentation", "item": "https://mettle.sh/guide"}
+          ]
+        }
+      ]
     }
     </script>
 </head>
@@ -76,11 +94,9 @@
                 <span class="mettle-logo-icon" aria-hidden="true">
                     <img src="/static/mettle-mark.svg?v=d0331f546e9b" alt="" width="32" height="32" />
                 </span>
-                <span class="mettle-logo-text">
-                    <span class="mettle-logo-highlight">METTLE</span>
-                </span>
+                <span class="mettle-logo-text">METTLE</span>
             </a>
-            <nav class="mettle-nav desktop-nav" aria-label="Main navigation">
+            <nav class="desktop-nav" aria-label="Main navigation">
                 <a href="/guide" class="nav-link active" aria-current="page">Docs</a>
                 <a href="/test" class="nav-link">Test</a>
                 <a href="/about" class="nav-link">About</a>
@@ -89,11 +105,11 @@
                 </a>
                 <span class="nav-divider" aria-hidden="true"></span>
                 <a href="https://creed.space" target="_blank" rel="noopener noreferrer" class="nav-link nav-link-brand" aria-label="Creed Space (opens in new tab)">
-                    <img src="/static/brand/mark.svg?v=c92abd8aeca8" alt="" class="nav-brand-logo" aria-hidden="true" />
-                    <img src="/static/brand/wordmark-light.svg?v=856976fd9643" alt="Creed Space" class="nav-brand-wordmark" />
+                    <img src="/static/brand/mark.svg?v=6b2132710a24" alt="" width="18" height="18" class="nav-brand-logo" aria-hidden="true" />
+                    <img src="/static/brand/wordmark-light.svg?v=856976fd9643" alt="Creed Space" width="119" height="11" class="nav-brand-wordmark" />
                 </a>
             </nav>
-            <button class="mobile-menu-btn" id="mobile-menu-btn" aria-expanded="false" aria-controls="mettle-mobile-nav" aria-label="Open menu">
+            <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-expanded="false" aria-controls="mettle-mobile-nav" aria-label="Open menu">
                 <span class="hamburger" id="hamburger"><span></span><span></span><span></span></span>
             </button>
         </div>
@@ -106,45 +122,62 @@
             </a>
             <hr class="mobile-nav-divider" />
             <a href="https://creed.space" target="_blank" rel="noopener noreferrer" class="mobile-nav-link mobile-nav-brand" aria-label="Creed Space (opens in new tab)">
-                <img src="/static/brand/mark.svg?v=c92abd8aeca8" alt="" class="nav-brand-logo" aria-hidden="true" />
-                    <img src="/static/brand/wordmark-light.svg?v=856976fd9643" alt="Creed Space" class="nav-brand-wordmark" />
+                <img src="/static/brand/mark.svg?v=6b2132710a24" alt="" width="18" height="18" class="nav-brand-logo" aria-hidden="true" />
+                <img src="/static/brand/wordmark-light.svg?v=856976fd9643" alt="Creed Space" width="119" height="11" class="nav-brand-wordmark" />
             </a>
         </nav>
     </header>
 
     <div class="container docs-container">
-        <main class="docs-main-new" id="main-content" tabindex="-1">
+        <div class="docs-main-new">
             <div class="docs-layout">
-            <!-- Sidebar TOC -->
-            <nav class="toc-sidebar" aria-label="Table of contents">
-                <div class="toc-list">
-                    <a href="#getting-started" class="toc-item active" aria-current="location"><i class="fa-solid fa-rocket" aria-hidden="true"></i> <span>Getting Started</span></a>
-                    <a href="#quickstart" class="toc-item"><i class="fa-solid fa-terminal" aria-hidden="true"></i> <span>Quick Start</span></a>
-                    <a href="#concepts" class="toc-item"><i class="fa-solid fa-lightbulb" aria-hidden="true"></i> <span>Concepts</span></a>
-                    <a href="#authentication" class="toc-item"><i class="fa-solid fa-key" aria-hidden="true"></i> <span>Authentication</span></a>
-                    <a href="#self-hosted" class="toc-item"><i class="fa-solid fa-server" aria-hidden="true"></i> <span>Local CLI</span></a>
-                    <a href="#issuance-boundary" class="toc-item"><i class="fa-solid fa-stamp" aria-hidden="true"></i> <span>Assurance Boundary</span></a>
-                    <a href="#endpoints" class="toc-item"><i class="fa-solid fa-route" aria-hidden="true"></i> <span>Endpoints</span></a>
-                    <a href="#suites" class="toc-item"><i class="fa-solid fa-puzzle-piece" aria-hidden="true"></i> <span>Suites</span></a>
-                    <a href="#credentials" class="toc-item"><i class="fa-solid fa-certificate" aria-hidden="true"></i> <span>Credentials</span></a>
-                    <a href="#vcp" class="toc-item"><i class="fa-solid fa-fingerprint" aria-hidden="true"></i> <span>VCP</span></a>
-                    <a href="#sdk-examples" class="toc-item"><i class="fa-solid fa-code" aria-hidden="true"></i> <span>Example Clients</span></a>
-                    <a href="#security-model" class="toc-item"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> <span>Security</span></a>
-                    <a href="#anti-gaming" class="toc-item"><i class="fa-solid fa-chess-knight" aria-hidden="true"></i> <span>Replay Resistance</span></a>
-                    <a href="#configuration" class="toc-item"><i class="fa-solid fa-gear" aria-hidden="true"></i> <span>Configuration</span></a>
-                    <a href="#mcp-integration" class="toc-item"><i class="fa-solid fa-plug" aria-hidden="true"></i> <span>MCP</span></a>
-                    <a href="#error-codes" class="toc-item"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <span>Errors</span></a>
-                    <a href="#troubleshooting" class="toc-item"><i class="fa-solid fa-wrench" aria-hidden="true"></i> <span>Troubleshooting</span></a>
-                    <a href="#need-help" class="toc-item"><i class="fa-solid fa-life-ring" aria-hidden="true"></i> <span>Help</span></a>
+            <!-- Sidebar TOC (outside main so Skip-to-main lands directly on article content) -->
+            <nav class="toc-sidebar" id="toc-sidebar" aria-label="Table of contents">
+                <button type="button" class="toc-mobile-toggle" id="toc-mobile-toggle" aria-expanded="false" aria-controls="toc-list">
+                    <span class="toc-mobile-toggle-label">On this page: <strong id="toc-mobile-current">Getting Started</strong></span>
+                    <span class="toc-mobile-toggle-icon" aria-hidden="true">+</span>
+                </button>
+                <div class="toc-list" id="toc-list">
+                    <div class="toc-group">
+                        <span class="toc-group-label">Overview</span>
+                        <a href="#getting-started" class="toc-item active" aria-current="location"><i class="fa-solid fa-rocket" aria-hidden="true"></i> <span>Getting Started</span></a>
+                        <a href="#quickstart" class="toc-item"><i class="fa-solid fa-terminal" aria-hidden="true"></i> <span>Quick Start</span></a>
+                        <a href="#concepts" class="toc-item"><i class="fa-solid fa-lightbulb" aria-hidden="true"></i> <span>Concepts</span></a>
+                        <a href="#self-hosted" class="toc-item"><i class="fa-solid fa-server" aria-hidden="true"></i> <span>Local CLI</span></a>
+                        <a href="#issuance-boundary" class="toc-item"><i class="fa-solid fa-stamp" aria-hidden="true"></i> <span>Assurance Boundary</span></a>
+                    </div>
+                    <div class="toc-group">
+                        <span class="toc-group-label">API Reference</span>
+                        <a href="#authentication" class="toc-item"><i class="fa-solid fa-key" aria-hidden="true"></i> <span>Authentication</span></a>
+                        <a href="#endpoints" class="toc-item"><i class="fa-solid fa-route" aria-hidden="true"></i> <span>Endpoints</span></a>
+                        <a href="#suites" class="toc-item"><i class="fa-solid fa-puzzle-piece" aria-hidden="true"></i> <span>Suites</span></a>
+                        <a href="#credentials" class="toc-item"><i class="fa-solid fa-certificate" aria-hidden="true"></i> <span>Credentials</span></a>
+                        <a href="#vcp" class="toc-item"><i class="fa-solid fa-fingerprint" aria-hidden="true"></i> <span>VCP</span></a>
+                    </div>
+                    <div class="toc-group">
+                        <span class="toc-group-label">Integration</span>
+                        <a href="#sdk-examples" class="toc-item"><i class="fa-solid fa-code" aria-hidden="true"></i> <span>Example Clients</span></a>
+                        <a href="#mcp-integration" class="toc-item"><i class="fa-solid fa-plug" aria-hidden="true"></i> <span>MCP</span></a>
+                        <a href="#security-model" class="toc-item"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> <span>Security</span></a>
+                        <a href="#anti-gaming" class="toc-item"><i class="fa-solid fa-chess-knight" aria-hidden="true"></i> <span>Replay Resistance</span></a>
+                    </div>
+                    <div class="toc-group">
+                        <span class="toc-group-label">Operations</span>
+                        <a href="#configuration" class="toc-item"><i class="fa-solid fa-gear" aria-hidden="true"></i> <span>Configuration</span></a>
+                        <a href="#error-codes" class="toc-item"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <span>Errors</span></a>
+                        <a href="#troubleshooting" class="toc-item"><i class="fa-solid fa-wrench" aria-hidden="true"></i> <span>Troubleshooting</span></a>
+                        <a href="#need-help" class="toc-item"><i class="fa-solid fa-life-ring" aria-hidden="true"></i> <span>Help</span></a>
+                    </div>
                 </div>
             </nav>
 
-            <article class="docs-content-new">
+            <main class="docs-content-new" id="main-content" tabindex="-1">
+            <article>
             <!-- Breadcrumb -->
             <nav class="docs-breadcrumb" aria-label="Breadcrumb">
                 <a href="/"><img src="/static/mettle-mark.svg?v=d0331f546e9b" alt="" width="16" height="16" class="breadcrumb-logo" /> METTLE</a>
                 <span class="breadcrumb-sep" aria-hidden="true">/</span>
-                <span><i class="fa-solid fa-book" aria-hidden="true"></i> Docs</span>
+                <span aria-current="page"><i class="fa-solid fa-book" aria-hidden="true"></i> Docs</span>
             </nav>
 
             <header class="docs-header-new">
@@ -228,7 +261,7 @@ def check_badge(badge):
                 </section>
 
                 <section class="docs-section" id="authentication">
-                    <h2><i class="fa-solid fa-key section-icon" aria-hidden="true"></i> Authentication</h2>
+                    <h2>Authentication</h2>
                     <p class="section-intro">The authenticated suite API takes a Bearer API key; quick sessions use their own <code>X-Session-Token</code></p>
                     <p>Badge verification, key discovery, and credential status checks need no key. Suite and session endpoints under <code>/api/mettle</code> require a Bearer API key in the <code>Authorization</code> header:</p>
 
@@ -262,6 +295,7 @@ def check_badge(badge):
                     <p>The authenticated suite API endpoints below are prefixed with <code>/api/mettle</code>. The quick API in the Quick Start uses <code>/api/session</code> and <code>/api/badge</code>.</p>
 
                     <h3>Suite Information</h3>
+                    <div class="table-wrap" role="region" aria-label="Suite information endpoints" tabindex="0">
                     <table class="endpoint-table">
                         <thead class="sr-only">
                             <tr>
@@ -272,19 +306,21 @@ def check_badge(badge):
                         </thead>
                         <tbody>
                             <tr>
-                                <td><code>GET</code></td>
+                                <td><code class="method-badge method-get">GET</code></td>
                                 <td><code>/suites</code></td>
                                 <td>List all 12 suites and whether each is available</td>
                             </tr>
                             <tr>
-                                <td><code>GET</code></td>
-                                <td><code>/suites/{suite_name}</code></td>
+                                <td><code class="method-badge method-get">GET</code></td>
+                                <td><code>/suites/<span class="path-param">{suite_name}</span></code></td>
                                 <td>Get details for a specific suite</td>
                             </tr>
                         </tbody>
                     </table>
+                    </div>
 
                     <h3>Sessions</h3>
+                    <div class="table-wrap" role="region" aria-label="Session endpoints" tabindex="0">
                     <table class="endpoint-table">
                         <thead class="sr-only">
                             <tr>
@@ -295,24 +331,26 @@ def check_badge(badge):
                         </thead>
                         <tbody>
                             <tr>
-                                <td><code>POST</code></td>
+                                <td><code class="method-badge method-post">POST</code></td>
                                 <td><code>/sessions</code></td>
                                 <td>Create a screening session. Body: <code>suites</code> (names, or <code>["all"]</code>, the default), <code>difficulty</code> (<code>easy</code>, <code>standard</code>, or <code>hard</code>; default <code>standard</code>), and optional <code>entity_id</code>, <code>vcp_token</code>, <code>presence</code>, and <code>allow_third_party_llm</code> (consent to send llm-dynamic responses to Anthropic for evaluation).</td>
                             </tr>
                             <tr>
-                                <td><code>GET</code></td>
-                                <td><code>/sessions/{session_id}</code></td>
+                                <td><code class="method-badge method-get">GET</code></td>
+                                <td><code>/sessions/<span class="path-param">{session_id}</span></code></td>
                                 <td>Get session status</td>
                             </tr>
                             <tr>
-                                <td><code>DELETE</code></td>
-                                <td><code>/sessions/{session_id}</code></td>
+                                <td><code class="method-badge method-delete">DELETE</code></td>
+                                <td><code>/sessions/<span class="path-param">{session_id}</span></code></td>
                                 <td>Cancel an active session</td>
                             </tr>
                         </tbody>
                     </table>
+                    </div>
 
                     <h3>Single-Shot Suites (all suites except Suite 10)</h3>
+                    <div class="table-wrap" role="region" aria-label="Single-shot suite endpoints" tabindex="0">
                     <table class="endpoint-table">
                         <thead class="sr-only">
                             <tr>
@@ -323,14 +361,16 @@ def check_badge(badge):
                         </thead>
                         <tbody>
                             <tr>
-                                <td><code>POST</code></td>
-                                <td><code>/sessions/{id}/verify</code></td>
+                                <td><code class="method-badge method-post">POST</code></td>
+                                <td><code>/sessions/<span class="path-param">{id}</span>/verify</code></td>
                                 <td>Submit answers for a single-shot suite</td>
                             </tr>
                         </tbody>
                     </table>
+                    </div>
 
                     <h3>Multi-Round (Suite 10: Novel Reasoning)</h3>
+                    <div class="table-wrap" role="region" aria-label="Multi-round suite endpoints" tabindex="0">
                     <table class="endpoint-table">
                         <thead class="sr-only">
                             <tr>
@@ -341,19 +381,21 @@ def check_badge(badge):
                         </thead>
                         <tbody>
                             <tr>
-                                <td><code>POST</code></td>
-                                <td><code>/sessions/{id}/rounds/{n}/answer</code></td>
-                                <td>Submit answers for round N (1&ndash;2 at <code>easy</code>, 1&ndash;3 otherwise)</td>
+                                <td><code class="method-badge method-post">POST</code></td>
+                                <td><code>/sessions/<span class="path-param">{id}</span>/rounds/<span class="path-param">{n}</span>/answer</code></td>
+                                <td>Submit answers for round N (1 to 2 at <code>easy</code>, 1 to 3 otherwise)</td>
                             </tr>
                             <tr>
-                                <td><code>GET</code></td>
-                                <td><code>/sessions/{id}/rounds/{n}/feedback</code></td>
+                                <td><code class="method-badge method-get">GET</code></td>
+                                <td><code>/sessions/<span class="path-param">{id}</span>/rounds/<span class="path-param">{n}</span>/feedback</code></td>
                                 <td>Get feedback for a completed round</td>
                             </tr>
                         </tbody>
                     </table>
+                    </div>
 
                     <h3>Results</h3>
+                    <div class="table-wrap" role="region" aria-label="Result endpoints" tabindex="0">
                     <table class="endpoint-table">
                         <thead class="sr-only">
                             <tr>
@@ -364,19 +406,21 @@ def check_badge(badge):
                         </thead>
                         <tbody>
                             <tr>
-                                <td><code>GET</code></td>
-                                <td><code>/sessions/{id}/result</code></td>
+                                <td><code class="method-badge method-get">GET</code></td>
+                                <td><code>/sessions/<span class="path-param">{id}</span>/result</code></td>
                                 <td>Final result and experimental evidence fields</td>
                             </tr>
                             <tr>
-                                <td><code>GET</code></td>
-                                <td><code>/sessions/{id}/result?include_vcp=true</code></td>
+                                <td><code class="method-badge method-get">GET</code></td>
+                                <td><code>/sessions/<span class="path-param">{id}</span>/result?include_vcp=true</code></td>
                                 <td>Result with <code>vcp_attestation</code>: a signed VCP credential for a tier-qualifying result, otherwise unsigned evidence</td>
                             </tr>
                         </tbody>
                     </table>
+                    </div>
 
                     <h3>Credential Status and Presentation</h3>
+                    <div class="table-wrap" role="region" aria-label="Credential status and presentation endpoints" tabindex="0">
                     <table class="endpoint-table">
                         <thead class="sr-only">
                             <tr>
@@ -387,24 +431,26 @@ def check_badge(badge):
                         </thead>
                         <tbody>
                             <tr>
-                                <td><code>POST</code></td>
+                                <td><code class="method-badge method-post">POST</code></td>
                                 <td><code>/credentials/status</code></td>
                                 <td>Signed good-or-revoked receipt for a credential <code>jti</code> (no API key needed)</td>
                             </tr>
                             <tr>
-                                <td><code>POST</code></td>
+                                <td><code class="method-badge method-post">POST</code></td>
                                 <td><code>/presentation-challenges</code></td>
                                 <td>Create a fresh nonce for a Presence-bound credential</td>
                             </tr>
                             <tr>
-                                <td><code>POST</code></td>
+                                <td><code class="method-badge method-post">POST</code></td>
                                 <td><code>/presentations/verify</code></td>
                                 <td>Check issuer signature, current policy, and live holder possession</td>
                             </tr>
                         </tbody>
                     </table>
+                    </div>
 
                     <h3>Issuer Key Discovery</h3>
+                    <div class="table-wrap" role="region" aria-label="Issuer key discovery endpoints" tabindex="0">
                     <table class="endpoint-table">
                         <thead class="sr-only">
                             <tr>
@@ -415,12 +461,13 @@ def check_badge(badge):
                         </thead>
                         <tbody>
                             <tr>
-                                <td><code>GET</code></td>
+                                <td><code class="method-badge method-get">GET</code></td>
                                 <td><code>/.well-known/vcp-keys</code></td>
                                 <td>Active Ed25519 issuer key and any verify-only overlap keys (no API key needed)</td>
                             </tr>
                         </tbody>
                     </table>
+                    </div>
                 </section>
 
                 <section class="docs-section" id="suites">
@@ -524,8 +571,13 @@ Anti-script (15%)       &middot; round 1 is not suspiciously perfect</code></pre
                 </section>
 
                 <section class="docs-section" id="sdk-examples">
-                    <h2><i class="fa-solid fa-code section-icon" aria-hidden="true"></i> Example Clients</h2>
+                    <h2>Example Clients</h2>
                     <p class="section-intro">Example clients for the authenticated suite API in Python, JavaScript, and Rust to copy and adapt, not published packages</p>
+                    <nav class="lang-jump" aria-label="Jump to language example">
+                        <a href="#python">Python</a>
+                        <a href="#javascript">JavaScript</a>
+                        <a href="#rust">Rust</a>
+                    </nav>
 
                     <h3 id="python">Python</h3>
                     <pre class="code-block-new" tabindex="0"><code>import httpx
@@ -793,12 +845,13 @@ impl MettleClient {
                     <h2>Configuration</h2>
                     <p>Configure METTLE with environment variables. Setting <code>METTLE_ENVIRONMENT=production</code> turns on the production requirements noted in the table; the server refuses to start if any of them is not met.</p>
 
+                    <div class="table-wrap" role="region" aria-label="Configuration environment variables" tabindex="0">
                     <table>
                         <thead>
                             <tr>
-                                <th>Variable</th>
-                                <th>Default</th>
-                                <th>Description</th>
+                                <th scope="col">Variable</th>
+                                <th scope="col">Default</th>
+                                <th scope="col">Description</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -874,6 +927,7 @@ impl MettleClient {
                             </tr>
                         </tbody>
                     </table>
+                    </div>
 
                     <div class="callout">
                         <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
@@ -899,11 +953,12 @@ export METTLE_API_URL=https://mettle.sh/api
 export METTLE_API_KEY=your_key</code></pre>
 
                     <h3>Available Tools</h3>
+                    <div class="table-wrap" role="region" aria-label="Available MCP tools" tabindex="0">
                     <table>
                         <thead>
                             <tr>
-                                <th>Tool</th>
-                                <th>Description</th>
+                                <th scope="col">Tool</th>
+                                <th scope="col">Description</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -953,6 +1008,7 @@ export METTLE_API_KEY=your_key</code></pre>
                             </tr>
                         </tbody>
                     </table>
+                    </div>
 
                     <h3>Claude Desktop Integration</h3>
                     <p>Add to your <code>claude_desktop_config.json</code>:</p>
@@ -979,12 +1035,13 @@ export METTLE_API_KEY=your_key</code></pre>
                     <h2>Error Codes</h2>
                     <p>METTLE uses standard HTTP status codes. Error bodies carry a <code>detail</code> field and usually a stable <code>code</code> category such as <code>not_found</code> or <code>rate_limited</code>. For <code>422</code>, <code>detail</code> is a list of field errors. Branch on <code>code</code> when it is present, not on the wording of <code>detail</code>.</p>
 
+                    <div class="table-wrap" role="region" aria-label="HTTP error codes" tabindex="0">
                     <table>
                         <thead>
                             <tr>
-                                <th>HTTP status</th>
-                                <th><code>code</code></th>
-                                <th>Meaning</th>
+                                <th scope="col">HTTP status</th>
+                                <th scope="col"><code>code</code></th>
+                                <th scope="col">Meaning</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -1030,6 +1087,7 @@ export METTLE_API_KEY=your_key</code></pre>
                             </tr>
                         </tbody>
                     </table>
+                    </div>
 
                     <h3>Error Response Format</h3>
                     <p>A 404 from <code>GET /api/mettle/suites/invalid_name</code>:</p>
@@ -1074,7 +1132,7 @@ export METTLE_API_KEY=your_key</code></pre>
 
                     <h3>Reporting a Problem</h3>
                     <p>If METTLE seems to be rejecting or accepting the wrong respondents systematically, or a challenge is inaccessible, use the <a href="https://github.com/Creed-Space/METTLE/issues/new?template=protocol-appeal.yml" target="_blank" rel="noopener noreferrer" aria-label="protocol appeal form (opens in new tab)">protocol appeal form</a> rather than a bug report. It asks you to leave out raw answers and tokens, and a maintainer classifies each appeal.</p>
-                    <p>Still stuck? Open an issue on <a href="https://github.com/Creed-Space/METTLE/issues">GitHub</a> with:</p>
+                    <p>Still stuck? Open an issue on <a href="https://github.com/Creed-Space/METTLE/issues" target="_blank" rel="noopener noreferrer" aria-label="GitHub Issues (opens in new tab)">GitHub</a> with:</p>
                     <ul>
                         <li>Error message and HTTP status code</li>
                         <li>Request payload, with API keys, session tokens, badges, and challenge answers redacted</li>
@@ -1087,7 +1145,7 @@ export METTLE_API_KEY=your_key</code></pre>
                 <section class="docs-section" id="need-help">
                     <h2>Questions?</h2>
                     <p class="section-intro">Integration questions and use cases</p>
-                    <div class="help-box">
+                    <div class="help-box panel">
                         <div class="help-icon">
                             <i class="fa-solid fa-life-ring" aria-hidden="true"></i>
                         </div>
@@ -1112,8 +1170,9 @@ export METTLE_API_KEY=your_key</code></pre>
 
 
             </article>
+            </main>
             </div><!-- /.docs-layout -->
-        </main>
+        </div>
 
     </div>
 
@@ -1173,7 +1232,7 @@ export METTLE_API_KEY=your_key</code></pre>
         </div>
     </footer>
 
-    <script src="/static/webmcp.js?v=a66e0e7a6337"></script>
-    <script src="/static/site.js?v=857a4f83b469"></script>
+    <script src="/static/webmcp.js?v=b53ee0a3e9bc" defer></script>
+    <script src="/static/site.js?v=ffe7f7f30f36" defer></script>
 </body>
 </html>

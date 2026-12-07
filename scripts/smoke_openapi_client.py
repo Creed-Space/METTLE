@@ -33,17 +33,18 @@ def generate_client(schema: dict[str, Any], transport: Any) -> Any:
     methods: dict[str, Any] = {}
     for operation_id, expected in SAFE_OPERATIONS.items():
         actual = discovered.get(operation_id)
-        if actual != expected:
+        if actual is None or actual != expected:
             raise RuntimeError(
                 f"OpenAPI operation {operation_id} changed from {expected} to {actual}"
             )
+        method_name, route_path = actual
 
         def invoke(
             self,
             *,
             json_body: dict[str, Any] | None = None,
-            _method: str = actual[0],
-            _path: str = actual[1],
+            _method: str = method_name,
+            _path: str = route_path,
         ):
             return self.transport.request(_method, _path, json=json_body)
 

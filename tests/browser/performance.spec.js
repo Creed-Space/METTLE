@@ -46,6 +46,8 @@ test('landing page stays inside the committed lab performance budget', async ({ 
   await expect(page.locator('#explainer-video source')).toHaveAttribute('src', /mettle-explainer\.mp4/);
   await page.waitForFunction(() => document.getElementById('explainer-video').readyState >= 2);
   expect(await page.locator('#explainer-video').evaluate(video => video.paused)).toBe(true);
+  await page.locator('[data-suite-filter="eligible"]').click();
+  await page.locator('[data-suite-filter="all"]').click();
   await page.waitForTimeout(500);
 
   const metrics = await page.evaluate(() => {

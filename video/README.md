@@ -1,22 +1,24 @@
 # METTLE explainer video
 
-The canonical cinematic remaster is in [`remaster/`](remaster/README.md).
-Its grounded narration and 16:9 production brief are in `remaster/brief.json`.
-The local 1080p30 film is approximately 6 minutes 11 seconds, with Gemini 3.8 expressive
-professor narration, Sunburst reference images, Veo/Seedance motion, native
-Manim/Motion Canvas graphics, an actual Hyperframes brand bridge and an original
-Lyria instrumental score. ElevenLabs music access returned 401; the user approved
-OpenRouter fallback.
+The current site explainer (`static/mettle-explainer.mp4` and
+`static/mettle-explainer-poster.webp`) is a December 2026 visual remaster built
+with the 100% project-authored procedural CoreGraphics/CoreText renderer in
+[`remaster-20261207/render_trailer.swift`](remaster-20261207/render_trailer.swift).
+Every visual frame (1920x1080, 30 fps, 11,132 frames, 6m 11s) is deterministically
+rendered in Swift with zero AI-generated video or images, using METTLE's
+self-hosted brand fonts (`Space Grotesk`, `Inter`, `JetBrains Mono`) and the
+Witnessed Flame SVG mark over a continuous 3D silk-wave backdrop.
 
-Final captions derive from actual measured MAI-Transcribe 2 word timings and
-reviewed spelling adjudications. The portable local bundle retains media,
-reference originals, provider receipts, caption data and a read-back-validated
-OpenTimelineIO edit. Delivery and acceptance evidence are under
-`video/build/remaster/`; retain the bundle before cleaning intermediate media.
-No publication or deployment is included.
+The remaster retains the approved October 2026 audio mix bit-identically
+(Gemini 3.8 expressive professor narration and Lyria 3 Pro instrumental score,
+371.066667s) and the exact 125-cue measured MAI-Transcribe 2 captions in
+`static/mettle-explainer.vtt` and `static/index.html`. The earlier October 2026
+remaster recipe and provenance remain archived under [`remaster/`](remaster/README.md)
+and `video/build/remaster/`. No publication or deployment is included.
 
-Working if: the exact film and captions pass their source/audio hash checks,
-complete decode, visual/motion/audio review and local static-site gates.
+Working if: the video and poster pass asset fingerprint checks, full FFmpeg
+decode, visual frame inspection, size budget (`<= 15 MB`), and local browser
+playback, caption, and static-site gates.
 
 ## Historical pipeline
 

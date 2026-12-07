@@ -9,7 +9,7 @@
     "check:static": "python3 scripts/vendor_fontawesome.py --check && python3 scripts/update_asset_fingerprints.py --check && python3 scripts/check_static_site.py",
     "check:openapi": "python3 scripts/check_openapi_compatibility.py && python3 scripts/smoke_openapi_client.py",
     "check:fixtures": "python3 scripts/generate_credential_fixtures.py && node examples/verify_credential_fixture.js",
-    "test:browser:a11y": "playwright test tests/browser/accessibility.spec.js",
+    "test:browser:a11y": "playwright test tests/browser/accessibility.spec.js --workers=1",
     "test:browser:performance": "playwright test tests/browser/performance.spec.js --workers=1",
     "test:browser": "npm run test:browser:a11y && npm run test:browser:performance"
   },

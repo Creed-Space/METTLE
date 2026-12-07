@@ -11,6 +11,7 @@ Gracefully degrades to deterministic challenges when no API key is available.
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import logging
 import math
@@ -20,14 +21,10 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# Check for Anthropic SDK availability
-try:
-    from anthropic import AsyncAnthropic
-
-    HAS_ANTHROPIC = True
-except ImportError:
-    HAS_ANTHROPIC = False
-    AsyncAnthropic = None  # type: ignore[assignment,misc]  # noqa: N816
+# Check for Anthropic SDK availability without eagerly importing hundreds of SDK
+# type modules on every server boot (especially on hosted Render where Suite 12 is disabled).
+HAS_ANTHROPIC = importlib.util.find_spec("anthropic") is not None
+AsyncAnthropic: Any = None  # noqa: N816
 
 
 def _is_hosted_service() -> bool:
@@ -119,10 +116,17 @@ def _parse_json_response(text: str) -> dict[str, Any] | None:
 
 def _build_anthropic_client(api_key: str) -> Any:
     """Instantiate an AsyncAnthropic client with a bounded timeout."""
+    global AsyncAnthropic
+    client_cls = AsyncAnthropic
+    if client_cls is None:
+        from anthropic import AsyncAnthropic as imported_client_cls
+
+        AsyncAnthropic = imported_client_cls
+        client_cls = imported_client_cls
     try:
-        return AsyncAnthropic(api_key=api_key, timeout=15.0)  # type: ignore[misc]
+        return client_cls(api_key=api_key, timeout=15.0)
     except TypeError:
-        return AsyncAnthropic(api_key=api_key)  # type: ignore[misc]
+        return client_cls(api_key=api_key)
 
 
 def _extract_response_text(response: Any) -> str:

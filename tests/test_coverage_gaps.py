@@ -647,6 +647,7 @@ class TestRequestBodyLimitMiddleware:
             [
                 {"type": "http.response.start"},
                 {"type": "http.request", "body": b"data", "more_body": False},
+                {"type": "http.disconnect"},
             ]
         )
         observed = []
@@ -663,7 +664,7 @@ class TestRequestBodyLimitMiddleware:
 
         assert observed == [
             {"type": "http.request", "body": b"data", "more_body": False},
-            {"type": "http.request", "body": b"", "more_body": False},
+            {"type": "http.disconnect"},
         ]
 
 

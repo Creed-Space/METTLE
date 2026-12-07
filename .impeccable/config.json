@@ -5,12 +5,20 @@
     ],
     "ignoreValues": [
       {
-        "rule": "low-contrast",
-        "value": "*",
+        "rule": "overused-font",
+        "value": "inter",
         "files": [
-          "static/about.html"
+          "static/*.html"
         ],
-        "reason": "The eyebrow is rendered on the dark hero, and axe verifies the computed contrast. The static parser assumes a white ancestor."
+        "reason": "Inter is an established self-hosted METTLE brand body face (mirrors static/fonts.css)."
+      },
+      {
+        "rule": "overused-font",
+        "value": "space grotesk",
+        "files": [
+          "static/*.html"
+        ],
+        "reason": "Space Grotesk is an established self-hosted METTLE brand display face (mirrors static/fonts.css)."
       }
     ]
   }

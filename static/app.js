@@ -5,16 +5,17 @@
 
 const API_BASE = '/api';
 let resultPending = false;
+let badgeCopyTimer = null;
 
 // State
 let state = {
     sessionId: null,
     sessionToken: null,
     currentChallenge: null,
-    challengeStartTime: null,
     totalChallenges: 0,
     completedChallenges: 0,
     timerInterval: null,
+    timerRaf: null,
 };
 
 // DOM Elements
@@ -28,17 +29,23 @@ const screens = {
 const elements = {
     entityId: document.getElementById('entity-id'),
     difficulty: document.getElementById('difficulty'),
+    difficultyLabel: document.getElementById('difficulty-label'),
+    difficultyCards: document.querySelectorAll('.difficulty-card[data-difficulty]'),
     startBtn: document.getElementById('start-btn'),
     progressBar: document.getElementById('progress-bar'),
     progressFill: document.getElementById('progress-fill'),
     progressText: document.getElementById('progress-text'),
     timer: document.getElementById('timer'),
+    timerFill: document.getElementById('timer-fill'),
+    challengeCard: document.getElementById('challenge-card'),
     challengeType: document.getElementById('challenge-type'),
     challengePrompt: document.getElementById('challenge-prompt'),
     timeLimit: document.getElementById('time-limit'),
     answerInput: document.getElementById('answer-input'),
     submitBtn: document.getElementById('submit-btn'),
+    cancelScreeningBtn: document.getElementById('cancel-screening-btn'),
     feedback: document.getElementById('feedback'),
+    resultCard: document.querySelector('#result-screen .result-card'),
     resultIcon: document.getElementById('result-icon'),
     resultTitle: document.getElementById('result-title'),
     resultMessage: document.getElementById('result-message'),
@@ -60,6 +67,17 @@ const elements = {
 function showScreen(screenName) {
     Object.values(screens).forEach(screen => screen.classList.remove('active'));
     screens[screenName].classList.add('active');
+}
+
+// Difficulty card sync
+function syncDifficultyCards() {
+    if (!elements.difficulty || !elements.difficultyCards.length) return;
+    const current = elements.difficulty.value;
+    elements.difficultyCards.forEach(card => {
+        const selected = card.getAttribute('data-difficulty') === current;
+        card.classList.toggle('is-selected', selected);
+        card.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    });
 }
 
 // API Calls
@@ -119,39 +137,61 @@ async function apiCall(endpoint, method = 'GET', body = null) {
 // Timer
 function startTimer(timeLimitMs) {
     stopTimer();
-    const startTime = Date.now();
-    state.challengeStartTime = startTime;
+    const startTime = performance.now();
+    let lastDisplayed = '';
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const updateTimer = () => {
-        const elapsed = Date.now() - startTime;
+        const elapsed = performance.now() - startTime;
         const remaining = Math.max(0, timeLimitMs - elapsed);
-        const seconds = (remaining / 1000).toFixed(1);
+        const ratio = timeLimitMs > 0 ? remaining / timeLimitMs : 0;
+        const nextText = remaining <= 0 ? 'Time\u2019s up' : `${(remaining / 1000).toFixed(1)}s`;
 
-        elements.timer.textContent = `${seconds}s`;
+        if (nextText !== lastDisplayed) {
+            elements.timer.textContent = nextText;
+            lastDisplayed = nextText;
+        }
 
-        // Update timer color based on remaining time
-        elements.timer.classList.remove('warning', 'danger');
-        if (remaining < timeLimitMs * 0.25) {
-            elements.timer.classList.add('danger');
-        } else if (remaining < timeLimitMs * 0.5) {
-            elements.timer.classList.add('warning');
+        const isDanger = remaining < timeLimitMs * 0.25;
+        const isWarning = !isDanger && remaining < timeLimitMs * 0.5;
+        elements.timer.classList.toggle('danger', isDanger);
+        elements.timer.classList.toggle('warning', isWarning);
+
+        if (elements.challengeCard) {
+            elements.challengeCard.classList.toggle('is-danger', isDanger);
+            elements.challengeCard.classList.toggle('is-warning', isWarning);
+        }
+
+        if (elements.timerFill) {
+            elements.timerFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+            elements.timerFill.classList.toggle('danger', isDanger);
+            elements.timerFill.classList.toggle('warning', isWarning);
         }
 
         if (remaining <= 0) {
-            clearInterval(state.timerInterval);
-            state.timerInterval = null;
-            elements.timer.textContent = 'Time\u2019s up';
+            stopTimer();
+            return;
+        }
+
+        if (!reducedMotion && typeof window.requestAnimationFrame === 'function') {
+            state.timerRaf = window.requestAnimationFrame(updateTimer);
         }
     };
 
     updateTimer();
-    state.timerInterval = setInterval(updateTimer, 100);
+    if (reducedMotion || typeof window.requestAnimationFrame !== 'function') {
+        state.timerInterval = setInterval(updateTimer, 100);
+    }
 }
 
 function stopTimer() {
     if (state.timerInterval) {
         clearInterval(state.timerInterval);
         state.timerInterval = null;
+    }
+    if (state.timerRaf) {
+        window.cancelAnimationFrame(state.timerRaf);
+        state.timerRaf = null;
     }
 }
 
@@ -185,9 +225,9 @@ function displayChallenge(challenge, previousFeedback = null) {
     const seconds = (challenge.time_limit_ms / 1000).toFixed(1);
     elements.timeLimit.textContent = `Time limit: ${seconds}s`;
 
-    // Clear input and focus
+    // Clear input and focus without dragging the timer HUD off the top of the viewport
     elements.answerInput.value = '';
-    elements.answerInput.focus();
+    elements.answerInput.focus({ preventScroll: true });
 
     if (previousFeedback) {
         showFeedback(previousFeedback.passed, previousFeedback.message);
@@ -231,9 +271,21 @@ function createResultItem(result) {
     statusSpan.className = `status ${result.passed ? 'pass' : 'fail'}`;
     statusSpan.textContent = result.passed ? 'PASS' : 'FAIL';
 
+    const bar = document.createElement('div');
+    bar.className = 'result-bar';
+    bar.setAttribute('aria-hidden', 'true');
+    const fill = document.createElement('span');
+    fill.className = `result-bar-fill${result.passed ? '' : ' is-fail'}`;
+    const utilization = result.time_limit_ms > 0
+        ? Math.min(1, Math.max(0.04, result.response_time_ms / result.time_limit_ms))
+        : 1;
+    fill.style.transform = `scaleX(${utilization.toFixed(4)})`;
+    bar.appendChild(fill);
+
     item.appendChild(typeSpan);
     item.appendChild(timeSpan);
     item.appendChild(statusSpan);
+    item.appendChild(bar);
 
     return item;
 }
@@ -254,8 +306,14 @@ function displayResult(result) {
     stopTimer();
     resultPending = false;
     elements.retryResultBtn.classList.add('hidden');
+    elements.submitBtn.disabled = false;
+    elements.submitBtn.classList.remove('loading');
 
     // Icon and title (using safe DOM methods)
+    elements.resultIcon.classList.toggle('is-fail', !result.verified);
+    if (elements.resultCard) {
+        elements.resultCard.classList.toggle('is-fail', !result.verified);
+    }
     if (result.verified) {
         setResultIcon('fa-solid fa-circle-check');
         elements.resultTitle.textContent = 'Screening Passed';
@@ -288,7 +346,7 @@ function displayResult(result) {
     }
 
     // Detailed results - using safe DOM methods
-    elements.resultsDetail.replaceChildren(); // Clear existing children
+    elements.resultsDetail.replaceChildren();
     result.results.forEach(r => {
         elements.resultsDetail.appendChild(createResultItem(r));
     });
@@ -368,6 +426,8 @@ function showError(phase, error) {
 async function handleStart() {
     if (elements.startBtn.disabled) return;
     resultPending = false;
+    state.sessionId = null;
+    state.sessionToken = null;
     const entityId = elements.entityId.value.trim() || null;
     const difficulty = elements.difficulty.value;
 
@@ -387,6 +447,7 @@ async function handleStart() {
 
         updateProgress();
         showScreen('challenge');
+        window.scrollTo({ top: 0, behavior: 'auto' });
         displayChallenge(data.current_challenge);
 
     } catch (error) {
@@ -398,7 +459,7 @@ async function handleStart() {
 }
 
 async function handleSubmit() {
-    if (!state.currentChallenge || !state.sessionId) return;
+    if (!state.currentChallenge || !state.sessionId || elements.submitBtn.disabled) return;
 
     const answer = elements.answerInput.value;
 
@@ -406,6 +467,7 @@ async function handleSubmit() {
     elements.submitBtn.classList.add('loading');
     stopTimer();
 
+    let advanced = false;
     try {
         const data = await apiCall('/session/answer', 'POST', {
             session_id: state.sessionId,
@@ -433,17 +495,24 @@ async function handleSubmit() {
         } else {
             // The server starts the next challenge timer with this response. Render it
             // immediately so client-side feedback never consumes the participant's time.
+            advanced = true;
             displayChallenge(data.next_challenge, { passed: result.passed, message });
         }
 
     } catch (error) {
         showError('answer', error);
+    } finally {
+        if (!advanced) {
+            elements.submitBtn.disabled = false;
+            elements.submitBtn.classList.remove('loading');
+        }
     }
 }
 
 async function handleRetryResult() {
     if (!resultPending || elements.retryResultBtn.disabled) return;
     elements.retryResultBtn.disabled = true;
+    elements.retryResultBtn.classList.add('loading');
     elements.errorRestartBtn.disabled = true;
     try {
         displayResult(await apiCall(`/session/${state.sessionId}/result`));
@@ -455,6 +524,7 @@ async function handleRetryResult() {
         showError('result', error);
     } finally {
         elements.retryResultBtn.disabled = false;
+        elements.retryResultBtn.classList.remove('loading');
         elements.errorRestartBtn.disabled = false;
     }
 }
@@ -462,24 +532,47 @@ async function handleRetryResult() {
 function handleRestart() {
     stopTimer();
     resultPending = false;
+    if (badgeCopyTimer) {
+        window.clearTimeout(badgeCopyTimer);
+        badgeCopyTimer = null;
+    }
     elements.retryResultBtn.classList.add('hidden');
+    elements.retryResultBtn.classList.remove('loading');
     // Reset state
     state = {
         sessionId: null,
         sessionToken: null,
         currentChallenge: null,
-        challengeStartTime: null,
         totalChallenges: 0,
         completedChallenges: 0,
         timerInterval: null,
+        timerRaf: null,
     };
 
     elements.answerInput.value = '';
+    elements.submitBtn.disabled = false;
+    elements.submitBtn.classList.remove('loading');
     elements.feedback.classList.add('hidden');
     elements.badge.textContent = '';
     elements.badgeContainer.classList.add('hidden');
+    elements.resultsDetail.replaceChildren();
+    elements.resultIcon.classList.remove('is-fail');
+    if (elements.resultCard) {
+        elements.resultCard.classList.remove('is-fail');
+    }
+    elements.progressFill.style.transform = 'scaleX(0)';
+    elements.progressBar.setAttribute('aria-valuenow', '0');
+    elements.timer.classList.remove('warning', 'danger');
+    if (elements.challengeCard) {
+        elements.challengeCard.classList.remove('is-warning', 'is-danger');
+    }
+    if (elements.timerFill) {
+        elements.timerFill.style.transform = 'scaleX(1)';
+        elements.timerFill.classList.remove('warning', 'danger');
+    }
     if (elements.copyBadgeBtn) {
         elements.copyBadgeBtn.textContent = 'Copy Badge';
+        elements.copyBadgeBtn.classList.remove('copied');
     }
     showScreen('start');
     elements.entityId.focus();
@@ -492,21 +585,55 @@ if (elements.startBtn) {
     elements.restartBtn.addEventListener('click', handleRestart);
     elements.errorRestartBtn.addEventListener('click', handleRestart);
     elements.retryResultBtn.addEventListener('click', handleRetryResult);
+    if (elements.cancelScreeningBtn) {
+        elements.cancelScreeningBtn.addEventListener('click', handleRestart);
+    }
+
+    if (elements.difficulty && elements.difficultyCards.length) {
+        elements.difficulty.hidden = true;
+        if (elements.difficultyLabel) {
+            elements.difficultyLabel.removeAttribute('for');
+        }
+        elements.difficulty.addEventListener('change', syncDifficultyCards);
+        elements.difficultyCards.forEach(card => {
+            card.addEventListener('click', () => {
+                const value = card.getAttribute('data-difficulty');
+                if (value) {
+                    elements.difficulty.value = value;
+                    syncDifficultyCards();
+                }
+            });
+        });
+        syncDifficultyCards();
+    }
 
     if (elements.copyBadgeBtn) {
-        let badgeCopyTimer = null;
         elements.copyBadgeBtn.addEventListener('click', async () => {
             const token = elements.badge.textContent || '';
             if (!token) return;
             try {
-                await navigator.clipboard.writeText(token);
+                if (typeof window.mettleCopyText === 'function') {
+                    await window.mettleCopyText(token);
+                } else {
+                    await navigator.clipboard.writeText(token);
+                }
                 elements.copyBadgeBtn.textContent = 'Copied';
+                elements.copyBadgeBtn.classList.add('copied');
+                if (typeof window.mettleAnnounce === 'function') {
+                    window.mettleAnnounce('Signed badge copied to clipboard');
+                }
             } catch {
                 elements.copyBadgeBtn.textContent = 'Copy failed';
+                elements.copyBadgeBtn.classList.remove('copied');
+                if (typeof window.mettleAnnounce === 'function') {
+                    window.mettleAnnounce('Could not copy badge to clipboard');
+                }
             }
             if (badgeCopyTimer) window.clearTimeout(badgeCopyTimer);
             badgeCopyTimer = window.setTimeout(() => {
                 elements.copyBadgeBtn.textContent = 'Copy Badge';
+                elements.copyBadgeBtn.classList.remove('copied');
+                badgeCopyTimer = null;
             }, 2000);
         });
     }
@@ -528,124 +655,3 @@ if (elements.startBtn) {
     // Initialize
     showScreen('start');
 }
-
-
-/* =============================================
-   Landing Page Enhancements
-   ============================================= */
-
-/**
- * Scroll Reveal - IntersectionObserver for .scroll-reveal elements
- * Progressive enhancement: elements stay visible without JS.
- */
-(function initScrollReveal() {
-    const revealElements = document.querySelectorAll('.scroll-reveal');
-    if (!revealElements.length) return;
-
-    // Check for reduced motion preference
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReducedMotion || typeof IntersectionObserver === 'undefined') {
-        revealElements.forEach(el => el.classList.add('visible'));
-        return;
-    }
-
-    document.documentElement.classList.add('js-reveal');
-
-    const observer = new IntersectionObserver((entries) => {
-        entries.forEach(entry => {
-            if (entry.isIntersecting) {
-                entry.target.classList.add('visible');
-                observer.unobserve(entry.target);
-            }
-        });
-    }, {
-        threshold: 0.1,
-        rootMargin: '0px 0px -40px 0px'
-    });
-
-    revealElements.forEach(el => observer.observe(el));
-})();
-
-/**
- * Explainer Video - preload for prompt playback; play only on user intent.
- */
-(function initExplainerVideo() {
-    const video = document.getElementById('explainer-video');
-    const overlay = document.getElementById('explainer-overlay');
-    if (!video || !overlay) return;
-
-    overlay.addEventListener('click', () => {
-        overlay.classList.add('hidden');
-        video.controls = true;
-        video.play().catch(() => {
-            // Native controls remain visible so blocked playback is recoverable.
-            video.focus();
-        });
-    });
-})();
-
-/**
- * Typewriter Effect for the hero section
- * Cycles through lines, typing and deleting
- */
-(function initTypewriter() {
-    const container = document.getElementById('hero-typewriter');
-    if (!container) return;
-
-    const textEl = container.querySelector('.typewriter-text');
-    if (!textEl) return;
-
-    const lines = [
-        'an inverse Turing test',
-        'fast answers. consistent reasoning.',
-        '12 suites \u00b7 30+ challenge types \u00b7 selected or generated per session',
-        'pass the test. earn a signed badge.',
-    ];
-
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        textEl.textContent = lines[0];
-        return;
-    }
-
-    const TYPING_SPEED = 35;       // ms per character
-    const PAUSE_DURATION = 2400;   // ms to pause after typing a line
-    const DELETE_SPEED = 18;       // ms per character when deleting
-
-    let lineIndex = 0;
-    let charIndex = 0;
-    let isDeleting = false;
-
-    function tick() {
-        const currentLine = lines[lineIndex];
-
-        if (!isDeleting) {
-            // Typing
-            charIndex++;
-            textEl.textContent = currentLine.substring(0, charIndex);
-
-            if (charIndex >= currentLine.length) {
-                // Finished typing this line, pause then start deleting
-                isDeleting = true;
-                setTimeout(tick, PAUSE_DURATION);
-                return;
-            }
-            setTimeout(tick, TYPING_SPEED);
-        } else {
-            // Deleting
-            charIndex--;
-            textEl.textContent = currentLine.substring(0, charIndex);
-
-            if (charIndex <= 0) {
-                // Finished deleting, move to next line
-                isDeleting = false;
-                lineIndex = (lineIndex + 1) % lines.length;
-                setTimeout(tick, TYPING_SPEED * 4);
-                return;
-            }
-            setTimeout(tick, DELETE_SPEED);
-        }
-    }
-
-    // Start after a short delay to let the page load
-    setTimeout(tick, 1200);
-})();
