@@ -57,43 +57,6 @@ services:
     # Production changes are promoted only by the tag-bound release workflow.
     autoDeploy: false
 
-  # METTLE MCP server as a public Streamable HTTP endpoint (register the URL
-  # Consolidated into Creed-Space/mcp-gateway: https://creedspace-mcp.onrender.com/mettle/mcp
-  # (legacy standalone service mettle-mcp.onrender.com retired 2026-12-07).
-  # The dual-mode Dockerfile serves stdio by default and flips to Streamable
-  # HTTP on METTLE_MCP_TRANSPORT=http; Render injects $PORT. Every MCP request
-  # authenticates a caller-owned METTLE API key against the canonical API and
-  # forwards only that caller's identity and quota authority upstream.
-  # 'starter' (always-on): the free tier's idle spin-down makes Smithery's
-  # capability scan and first user calls fail on cold starts.
-  - type: web
-    name: mettle-mcp
-    runtime: docker
-    repo: https://github.com/Creed-Space/METTLE
-    branch: main
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
-    plan: starter
-    region: oregon
-    numInstances: 1
-    healthCheckPath: /health
-    autoDeploy: false
-    envVars:
-      - key: METTLE_MCP_TRANSPORT
-        value: http
-      - key: METTLE_MCP_ALLOW_INSECURE_HTTP
-        value: "true"
-      - key: METTLE_MCP_ALLOWED_HOSTS
-        value: creedspace-mcp.onrender.com
-      - key: METTLE_MCP_REQUESTS_PER_MINUTE
-        value: "60"
-      - key: METTLE_MCP_MAX_GLOBAL_REQUESTS_PER_MINUTE
-        value: "600"
-      - key: METTLE_MCP_MAX_PRINCIPALS
-        value: "600"
-      - key: METTLE_MCP_MAX_CONCURRENT_PER_CALLER
-        value: "4"
-      - key: METTLE_MCP_MAX_GLOBAL_CONCURRENT
-        value: "64"
-      - key: METTLE_API_URL
-        value: https://mettle.sh/api
+  # Legacy standalone mettle-mcp service (srv-d9h2p5beo5us73b4fh90) was retired
+  # 2026-12-07 and consolidated into Creed-Space/mcp-gateway:
+  # https://creedspace-mcp.onrender.com/mettle/mcp.

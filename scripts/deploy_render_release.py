@@ -26,7 +26,7 @@ from scripts.check_render_drift import RENDER_API, _HTTPS_OPENER, load_contract
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_REVISION_RE = re.compile(r"[0-9a-f]{40}")
 TAG_RE = re.compile(r"v[0-9A-Za-z][0-9A-Za-z.+-]{0,62}")
-REQUIRED_RELEASE_SERVICES = ("mettle-api", "mettle-mcp")
+REQUIRED_RELEASE_SERVICES = ("mettle-api",)
 FAILURE_STATUSES = {
     "build_failed",
     "update_failed",
@@ -92,7 +92,7 @@ def _request_json(
 
 
 def release_targets(contract: dict[str, Any]) -> list[dict[str, str]]:
-    """Select exactly the two production services held behind tag promotion."""
+    """Select the production services held behind tag promotion."""
     targets: list[dict[str, str]] = []
     for name, service in contract["services"].items():
         binding = service["binding"]
@@ -106,7 +106,9 @@ def release_targets(contract: dict[str, Any]) -> list[dict[str, str]]:
         targets.append({"name": name, "service_id": service_id})
     by_name = {target["name"]: target for target in targets}
     if set(by_name) != set(REQUIRED_RELEASE_SERVICES):
-        raise ValueError("release promotion must bind exactly the API and MCP services")
+        raise ValueError(
+            "release promotion must bind exactly the required release services"
+        )
     return [by_name[name] for name in REQUIRED_RELEASE_SERVICES]
 
 

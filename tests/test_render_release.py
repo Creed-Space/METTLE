@@ -18,30 +18,34 @@ from scripts import deploy_render_release as release
 SOURCE_REVISION = "a" * 40
 
 
-def _contract(*, api_auto_deploy: bool = False) -> dict[str, Any]:
+def _contract(
+    *, api_auto_deploy: bool = False, include_mcp: bool = False
+) -> dict[str, Any]:
+    services: dict[str, Any] = {
+        "mettle-api": {
+            "binding": {
+                "service_id": "srv-api",
+                "promote_on_release": True,
+            },
+            "blueprint": {"autoDeploy": api_auto_deploy},
+        },
+        "mettle-holder-staging": {
+            "binding": {"service_id": "srv-holder"},
+            "blueprint": {"autoDeploy": False},
+        },
+    }
+    if include_mcp:
+        services["mettle-mcp"] = {
+            "binding": {
+                "service_id": "srv-mcp",
+                "promote_on_release": True,
+            },
+            "blueprint": {"autoDeploy": False},
+        }
     return {
         "blueprint_sha256": {"render.yaml": "b" * 64},
         "deployment_sha256": "c" * 64,
-        "services": {
-            "mettle-api": {
-                "binding": {
-                    "service_id": "srv-api",
-                    "promote_on_release": True,
-                },
-                "blueprint": {"autoDeploy": api_auto_deploy},
-            },
-            "mettle-mcp": {
-                "binding": {
-                    "service_id": "srv-mcp",
-                    "promote_on_release": True,
-                },
-                "blueprint": {"autoDeploy": False},
-            },
-            "mettle-holder-staging": {
-                "binding": {"service_id": "srv-holder"},
-                "blueprint": {"autoDeploy": False},
-            },
-        },
+        "services": services,
     }
 
 
@@ -59,14 +63,13 @@ def _live(deploy_id: str) -> dict[str, object]:
 def test_release_targets_are_exact_and_disable_mutable_auto_deploy() -> None:
     assert release.release_targets(_contract()) == [
         {"name": "mettle-api", "service_id": "srv-api"},
-        {"name": "mettle-mcp", "service_id": "srv-mcp"},
     ]
 
     with pytest.raises(ValueError, match="disable autoDeploy"):
         release.release_targets(_contract(api_auto_deploy=True))
 
 
-def test_promote_release_binds_both_services_to_one_commit(
+def test_promote_release_binds_production_service_to_one_commit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[tuple[str, str, dict[str, object] | None]] = []
@@ -79,18 +82,17 @@ def test_promote_release_binds_both_services_to_one_commit(
         payload: dict[str, object] | None = None,
     ) -> tuple[int, object]:
         calls.append((method, path, payload))
-        service = "api" if "srv-api" in path else "mcp"
         if method == "GET":
             return 200, [
                 {
                     "deploy": {
-                        "id": f"dep-{service}-previous",
+                        "id": "dep-api-previous",
                         "status": "live",
                         "commit": {"id": "0" * 40},
                     }
                 }
             ]
-        return 201, _live(f"dep-{service}-release")
+        return 201, _live("dep-api-release")
 
     monkeypatch.setattr(release, "_request_json", request)
     receipt = release.promote_release(
@@ -101,20 +103,12 @@ def test_promote_release_binds_both_services_to_one_commit(
     assert receipt["source_revision"] == SOURCE_REVISION
     services = receipt["services"]
     assert isinstance(services, list)
-    assert [service["name"] for service in services] == [
-        "mettle-api",
-        "mettle-mcp",
-    ]
+    assert [service["name"] for service in services] == ["mettle-api"]
     posts = [call for call in calls if call[0] == "POST"]
     assert posts == [
         (
             "POST",
             "/services/srv-api/deploys",
-            {"commitId": SOURCE_REVISION, "clearCache": "do_not_clear"},
-        ),
-        (
-            "POST",
-            "/services/srv-mcp/deploys",
             {"commitId": SOURCE_REVISION, "clearCache": "do_not_clear"},
         ),
     ]
@@ -233,11 +227,18 @@ def test_later_service_failure_rolls_back_already_promoted_service(
             return 201, rollback
         raise AssertionError(path)
 
+    monkeypatch.setattr(
+        release, "REQUIRED_RELEASE_SERVICES", ("mettle-api", "mettle-mcp")
+    )
     monkeypatch.setattr(release, "_request_json", request)
 
     with pytest.raises(release.RenderPromotionError) as raised:
         release.promote_release(
-            _contract(), SOURCE_REVISION, "v0.4.0", "secret-token", poll_seconds=0
+            _contract(include_mcp=True),
+            SOURCE_REVISION,
+            "v0.4.0",
+            "secret-token",
+            poll_seconds=0,
         )
 
     assert raised.value.rollbacks == [
@@ -399,13 +400,20 @@ def test_transport_failure_recovers_every_attempted_service(
             raise http.client.IncompleteRead(b"secret-token", 32)
 
     monkeypatch.setattr(
+        release, "REQUIRED_RELEASE_SERVICES", ("mettle-api", "mettle-mcp")
+    )
+    monkeypatch.setattr(
         release._HTTPS_OPENER, "open", lambda *_a, **_kw: TruncatedResponse()
     )
     monkeypatch.setattr(release, "_request_json", request)
     outcome = "rollback incomplete" if rollback_fails else "services restored"
     with pytest.raises(release.RenderPromotionError, match=outcome) as raised:
         release.promote_release(
-            _contract(), SOURCE_REVISION, "v0.5.6", "secret-token", poll_seconds=0
+            _contract(include_mcp=True),
+            SOURCE_REVISION,
+            "v0.5.6",
+            "secret-token",
+            poll_seconds=0,
         )
 
     assert posts == [
@@ -498,12 +506,19 @@ def test_retry_lost_response_cannot_use_a_historical_failed_attempt(
             return 201, restored
         return 201, _live("dep-api-release")
 
+    monkeypatch.setattr(
+        release, "REQUIRED_RELEASE_SERVICES", ("mettle-api", "mettle-mcp")
+    )
     monkeypatch.setattr(release, "_request_json", request)
     with pytest.raises(
         release.RenderPromotionError, match="services restored"
     ) as raised:
         release.promote_release(
-            _contract(), SOURCE_REVISION, "v0.5.6", "secret-token", poll_seconds=0
+            _contract(include_mcp=True),
+            SOURCE_REVISION,
+            "v0.5.6",
+            "secret-token",
+            poll_seconds=0,
         )
     assert posts == [
         "/services/srv-api/deploys",
@@ -548,9 +563,16 @@ def test_queued_retry_waits_for_a_new_deployment_id(
                 deployments.insert(0, {"deploy": _live(f"dep-{service}-new-attempt")})
         return 200, deployments
 
+    monkeypatch.setattr(
+        release, "REQUIRED_RELEASE_SERVICES", ("mettle-api", "mettle-mcp")
+    )
     monkeypatch.setattr(release, "_request_json", request)
     receipt = release.promote_release(
-        _contract(), SOURCE_REVISION, "v0.5.6", "secret-token", poll_seconds=0
+        _contract(include_mcp=True),
+        SOURCE_REVISION,
+        "v0.5.6",
+        "secret-token",
+        poll_seconds=0,
     )
     services = receipt["services"]
     assert isinstance(services, list)

@@ -10,7 +10,7 @@ test('accepted explainer plays, seeks and loads measured captions', async ({ pag
   const metadata = await video.evaluate(v => ({
     duration: v.duration, width: v.videoWidth, height: v.videoHeight,
   }));
-  expect(metadata.duration).toBeCloseTo(371.066667, 1);
+  expect(metadata.duration).toBeCloseTo(120.0, 1);
   expect(metadata.width).toBe(1920);
   expect(metadata.height).toBe(1080);
   const before = await video.evaluate(v => v.currentTime);
@@ -19,9 +19,9 @@ test('accepted explainer plays, seeks and loads measured captions', async ({ pag
     v.pause();
     v.textTracks[0].mode = 'showing';
   });
-  await expect.poll(() => video.evaluate(v => v.textTracks[0].cues?.length || 0)).toBe(125);
+  await expect.poll(() => video.evaluate(v => v.textTracks[0].cues?.length || 0)).toBe(37);
   const seeks = [];
-  for (const time of [121.1, 363]) {
+  for (const time of [45.5, 114.0]) {
     await video.evaluate((v, seconds) => new Promise((resolve, reject) => {
       v.addEventListener('seeked', resolve, { once: true });
       v.addEventListener('error', () => reject(new Error('Media seek failed')), { once: true });
@@ -41,10 +41,10 @@ test('accepted explainer plays, seeks and loads measured captions', async ({ pag
   await video.screenshot({ path: testInfo.outputPath('video-mobile.png') });
   await video.evaluate(v => v.play());
   await page.mouse.move(0, 0);
-  await expect.poll(() => video.evaluate(v => v.currentTime), { timeout: 10_000 }).toBeGreaterThan(367.8);
+  await expect.poll(() => video.evaluate(v => v.currentTime), { timeout: 10_000 }).toBeGreaterThan(114.8);
   await video.screenshot({ path: testInfo.outputPath('video-mobile-playing.png') });
   await video.evaluate(v => v.pause());
-  const evidence = { metadata, playbackAdvanced: true, captions: 125, seeks, mediaError: null };
+  const evidence = { metadata, playbackAdvanced: true, captions: 37, seeks, mediaError: null };
   fs.writeFileSync(testInfo.outputPath('video-playback.json'), JSON.stringify(evidence, null, 2));
   await testInfo.attach('video-playback', {
     path: testInfo.outputPath('video-playback.json'), contentType: 'application/json',

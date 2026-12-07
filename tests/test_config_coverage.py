@@ -444,7 +444,6 @@ def test_render_drift_gate_is_read_only_and_scheduled() -> None:
     assert "--token-stdin" in workflow
     assert "RENDER_API_TOKEN" in workflow
     assert '"srv-d5ujjr7pm1nc73bu5k3g"' in contract
-    assert '"srv-d9h2p5beo5us73b4fh90"' in contract
     assert '"srv-d9b36jjeo5us73drljbg"' in contract
     assert '"holder/render.yaml"' in contract
     assert "RENDER_SECRET_FINGERPRINTS" in workflow

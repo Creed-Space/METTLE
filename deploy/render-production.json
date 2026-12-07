@@ -17,14 +17,6 @@
       ]
     },
     {
-      "blueprint_name": "mettle-mcp",
-      "service_id": "srv-d9h2p5beo5us73b4fh90",
-      "workspace_id": "tea-cvs83juuk2gs739omqv0",
-      "workspace_name": "Superego",
-      "promote_on_release": true,
-      "provider_secret_keys": []
-    },
-    {
       "blueprint_name": "mettle-holder-staging",
       "blueprint_path": "holder/render.yaml",
       "service_id": "srv-d9b36jjeo5us73drljbg",

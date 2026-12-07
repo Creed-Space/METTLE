@@ -4,19 +4,19 @@ The current site explainer (`static/mettle-explainer.mp4` and
 `static/mettle-explainer-poster.webp`) is a December 2026 visual remaster built
 with the 100% project-authored procedural CoreGraphics/CoreText renderer in
 [`remaster-20261207/render_trailer.swift`](remaster-20261207/render_trailer.swift).
-Every visual frame (1920x1080, 30 fps, 11,132 frames, 6m 11s) is deterministically
+Every visual frame (1920x1080, 30 fps, 3,600 frames, 2m 00s) is deterministically
 rendered in Swift with zero AI-generated video or images, using METTLE's
 self-hosted brand fonts (`Space Grotesk`, `Inter`, `JetBrains Mono`) and the
 Witnessed Flame SVG mark over a continuous 3D silk-wave backdrop.
 
-The remaster pairs the approved October 2026 Lyria 3 Pro instrumental score and
-Gemini 3.8 expressive professor narration (`Sadaltager`, with Chapter 04
-re-voiced in December 2026 using the same voice direction to keep provider copy
-vendor-neutral, `371.066667s`) with the exact 125-cue measured MAI-Transcribe 2
-captions in `static/mettle-explainer.vtt` and `static/index.html`. Frames are
-rendered in isolated single-threaded OS shards to avoid CoreGraphics rasterizer
-contention and encoded with 2-pass Rec.709 VBR H.264 (`-movflags +faststart`).
-The earlier October 2026 remaster recipe and provenance remain archived under
+The remaster pairs the Lyria 3 Pro instrumental score (opening crossfaded into
+its closing cadence) and fresh December 2026 Gemini 3.8 expressive professor
+narration (`Sadaltager`, 5 chapters, 252 spoken words, `120.000s`, vendor-neutral
+provider copy) with 37 measured MAI-Transcribe 2 captions in
+`static/mettle-explainer.vtt` and `static/index.html`. Frames are rendered in
+isolated single-threaded OS shards to avoid CoreGraphics rasterizer contention
+and encoded with 2-pass Rec.709 VBR H.264 (`-movflags +faststart`). The earlier
+October 2026 remaster recipe and provenance remain archived under
 [`remaster/`](remaster/README.md) and `video/build/remaster/`. No publication or
 deployment is included.
 

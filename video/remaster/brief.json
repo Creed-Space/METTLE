@@ -5,8 +5,8 @@
   "width": 1920,
   "height": 1080,
   "fps": 30,
-  "target_seconds": 372,
-  "duration_policy": "Approximately six minutes, natural professor-style narration governs timing; generated speech and scene pads currently total about 6m11. No audio speed-up.",
+  "target_seconds": 120,
+  "duration_policy": "Tight two-minute homepage explainer (120.00s, 5 chapters, 252 spoken words) using natural professor-style narration without audio speed-up.",
   "output": "Local remaster and accessible website assets; publication requires a separate explicit request.",
   "audience": "Curious technical and research audiences, first encounter with METTLE",
   "style": "Cinematic editorial science film. Midnight teal, ivory, warm brass accents, exquisite glass and light. Restrained, meaningful motion. Typography and factual diagrams grounded in the website and source. No slide-deck grids, stock sci-fi holograms, robot faces, invented product UI, noisy numbers, or generic uplift.",
@@ -66,74 +66,39 @@
   ],
   "beats": [
     {
-      "id": "01-hook",
+      "id": "01-reverse",
       "chapter": "The reverse question",
       "headline": "What can we measure?",
-      "text": "For decades, a familiar checkbox has asked us to prove that we are human. METTLE approaches the encounter from another direction, by offering challenges designed around machine capabilities and observing how a respondent performs. That shift opens an interesting experimental question: what can a carefully bounded interaction tell us about the behaviour of the system answering? The useful starting point is a measurement made in a particular session.",
-      "visual": "cinematic measurement instrument opening, evolving into a single bounded specimen"
+      "text": "For decades, a checkbox has asked us to prove we are human. METTLE, Machine Evaluation Through Turing-inverse Logic Examination, turns that question around. Under a named, versioned policy, it presents tasks built for machine capabilities and records observed answers, timing and scores for a single session.",
+      "visual": "Conventional human checkbox flips into the METTLE Witnessed Flame astrolabe and named-policy session callout"
     },
     {
-      "id": "02-what",
-      "chapter": "A bounded experiment",
-      "headline": "One session. A clear record.",
-      "text": "METTLE stands for Machine Evaluation Through Turing-inverse Logic Examination. Its experimental protocol places each session under a named, versioned policy, so the challenge, the response and the interpretation belong to an explicit frame of reference. The server records answers, timing and scores, creating a record that another party can examine. This gives a result a precise meaning: it describes observed behaviour under the conditions of that session.",
-      "visual": "Hyperframes policy, challenge, response and observed record, reveal in spoken order"
+      "id": "02-challenges",
+      "chapter": "Challenges and suites",
+      "headline": "Fresh tasks. Server-side truth.",
+      "text": "The quick API screens responses with fresh tasks, including eight-digit arithmetic within half a second, token sequences and exact formatting rules. The separate authenticated API organises challenges into twelve research suites while keeping expected answers and timing on the server. One suite uses an external evaluator, sending answers to an external provider only when the party starting the session explicitly agrees.",
+      "visual": "Quick API 500ms speed math, token sequence and JSON format cards, transitioning to the 4x3 12-suite grid, server boundary, and Suite 12 explicit opt-in consent gate"
     },
     {
-      "id": "03-challenges",
-      "chapter": "Inside a challenge",
-      "headline": "Fresh tasks. Observed responses.",
-      "text": "The quick API offers a compact screening, including an arithmetic challenge that asks for the sum, difference or product of two eight-digit numbers within half a second. Other tasks ask the respondent to continue a generated token sequence or satisfy an exact formatting rule. Further challenges examine consistency, self-description and changes after feedback. These are observable response patterns, and they can be produced by people, models, purpose-built solvers or relayed answers. Their interpretation therefore calls for care.",
-      "visual": "Manim fresh arithmetic inputs and exact response, then formatting and feedback traces"
-    },
-    {
-      "id": "04-suites",
-      "chapter": "Twelve research lenses",
-      "headline": "A family of experiments",
-      "text": "The separate authenticated API organises its own challenges into twelve suites, each exploring a different research hypothesis. Tasks are selected or generated for the session, while expected answers remain on the server. Responses are checked under the relevant policy, with the timing recorded alongside them. One suite uses an external evaluator: its answers are sent to an external provider only when the party starting the session explicitly agrees. That choice makes the data boundary part of the experiment itself.",
-      "visual": "Motion Canvas twelve research lenses arriving as a connected constellation, server boundary and consent"
-    },
-    {
-      "id": "05-questions",
-      "chapter": "Questions and evidence",
-      "headline": "A question invites investigation.",
-      "text": "Some suite names express larger research questions about freedom, mission ownership and genuineness. Those questions give the work its intellectual direction, while the evidence remains the answers and self-reports gathered during the session. A suite score cannot establish freedom, agency, consciousness or identity. Keeping the research question distinct from the measured response allows us to investigate difficult ideas without making the result carry more meaning than the experiment supports.",
-      "visual": "editorial typographic research questions, then the observed response in a smaller evidence frame"
-    },
-    {
-      "id": "06-governance",
-      "chapter": "Reading a governance claim",
-      "headline": "Self-report has a boundary.",
-      "text": "The governance suite illustrates why this distinction matters. It scores responses to scenarios about rules and oversight, which are statements the respondent makes about itself. Governance metadata supplied through the Value Context Protocol is caller-provided and marked unverified. The measurement does not independently inspect the operator, a constitution, an action gate or a runtime control. Assessing those arrangements requires evidence from the arrangements themselves, alongside the challenge result.",
-      "visual": "split self-report and independent runtime evidence, restrained brass boundary"
-    },
-    {
-      "id": "07-controls",
-      "chapter": "Protecting the experiment",
-      "headline": "A fresh challenge, securely bound",
-      "text": "Several controls help preserve the integrity of the interaction. Challenges vary between sessions, expected answers stay server-side, and rounds arrive one at a time. Session-bound bearer tokens and replay controls keep submissions attached to their proper context, while timing comes from the server's own clock. These controls make simple reuse harder. They leave important limitations: relays, informed solvers, assisted respondents, leaks and evaluator error can still affect what an observed result means.",
-      "visual": "Motion Canvas session packet travels through challenge, response and server-clock gates"
-    },
-    {
-      "id": "08-credentials",
-      "chapter": "A portable result",
+      "id": "03-credentials",
+      "chapter": "Signed credentials",
       "headline": "Signed. Time-limited. Checkable.",
-      "text": "In the authenticated API, a qualifying session can receive a signed credential that binds the issuer, the policy, the result and the tier. Its signature allows a recipient to check who issued the record and whether it has been altered. The credential expires after one hour and has an identifier whose status can be revoked. Under the current policy, Bronze is the highest available tier, because several research suites do not count towards higher tiers. A tier summarises the complete suite range that passed; it certifies no property merely because that property appears in a suite name.",
-      "visual": "cinematic glass ledger then Hyperframes signature, expiry, revocation and tier explanation"
+      "text": "Qualifying authenticated sessions can receive a signed credential binding the issuer, policy, result and tier. Each credential expires after one hour and carries an identifier whose status can be revoked. Under the current policy, Bronze is the highest available tier, summarising the complete suite range that passed rather than certifying any suite name.",
+      "visual": "Signed Ed25519 VCP credential artifact, 60-minute radial expiry and JTI revocation card, and Bronze current policy tier ceiling"
     },
     {
-      "id": "09-uses",
-      "chapter": "Putting evidence to work",
-      "headline": "One signal in a wider assessment",
-      "text": "This makes METTLE useful for comparing challenge performance in research, supporting participation in low-risk sandboxes, and contributing a supplemental signal to a broader risk assessment. A relying party still makes its own decision, using evidence and controls appropriate to the stakes. Identity, privileged access, trading and deployment require their own assurance. The result is most useful when its scope is understood and it is considered alongside the other evidence a decision needs.",
-      "visual": "purposeful evidence composition for research, sandbox and wider assessment"
+      "id": "04-boundaries",
+      "chapter": "Honest boundaries",
+      "headline": "Evidence stays bounded.",
+      "text": "Keeping the research question distinct from the measured response matters. A suite score cannot establish freedom, agency, consciousness or identity, and governance metadata from the Value Context Protocol is caller-provided and marked unverified. Relying parties still pair any result with controls appropriate to the stakes, especially for identity or privileged access.",
+      "visual": "Four non-established properties grid, unverified VCP governance metadata card, and relying-party stakes-appropriate controls strip"
     },
     {
-      "id": "10-close",
+      "id": "05-explore",
       "chapter": "Explore METTLE",
       "headline": "Measure your mettle.",
-      "text": "METTLE is open source under the Apache licence. Installing the mettle verifier package provides unsigned local screening, while the server API supports signed, time-limited credentials under its published policy. Begin with the documented challenges and the assurance boundary, then examine a credential's current status before relying on it. The source, integration guide and research questions are available at mettle dot S H, where you can explore the protocol and measure your mettle.",
-      "visual": "cinematic instrument closes into METTLE wordmark, readable package and website invitation"
+      "text": "METTLE is open source under the Apache licence. Installing the mettle verifier package gives unsigned local screening, while the server API supports signed, time-limited credentials under its published policy. Explore the source, integration guide and the live challenges at mettle dot S H, and measure your mettle.",
+      "visual": "Closing Witnessed Flame astrolabe, Apache 2.0 local CLI and server API cards, and mettle.sh sign-off"
     }
   ],
   "music_prompt": "Original instrumental science documentary score, sophisticated and unobtrusive. Warm felt piano, soft brushed texture, delicate glass harmonics, sustained low strings and a gentle airy pulse. Patient intellectual curiosity, gradually developing a memorable four-note motif. Midnight teal and warm brass atmosphere, thoughtful rather than dramatic. No vocals, no lyrics, no voice-like pads, no percussion hits under speech, no generic corporate uplift, no trailer booms. Broad dynamic restraint and plenty of room for a warm university-professor narration. Gentle opening, subtle development, graceful resolved ending. About five and a half minutes.",
@@ -171,6 +136,6 @@
     "Both delivered variants fully decoded; native scene/transition frames and complete audiovisual critic accepted.",
     "Exact local site assets, transcript,6:11 label and fingerprints installed; affected local gates passed."
   ],
-  "actual_seconds": 371.0666667,
+  "actual_seconds": 120.0,
   "completion_evidence": "video/build/remaster/review/final-acceptance.json"
 }
