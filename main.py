@@ -4099,8 +4099,8 @@ def _etag_matches(if_none_match: str, etag: str) -> bool:
     """Compare If-None-Match against an ETag using RFC 9110 weak comparison."""
     target = etag.removeprefix("W/").strip()
     for candidate in if_none_match.split(","):
-        token = candidate.strip()
-        if token == "*" or token.removeprefix("W/").strip() == target:
+        etag_value = candidate.strip()
+        if etag_value == "*" or etag_value.removeprefix("W/").strip() == target:
             return True
     return False
 
