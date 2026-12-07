@@ -101,7 +101,7 @@ def test_render_production_cannot_auto_deploy_mutable_main() -> None:
     render = (ROOT / "render.yaml").read_text(encoding="utf-8")
     release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
 
-    assert render.count("autoDeploy: false") == 2
+    assert render.count("autoDeploy: false") == 1
     assert "autoDeploy: true" not in render
     assert not (ROOT / ".github/workflows/deploy.yml").exists()
     assert "deploy-render-production:" in release
