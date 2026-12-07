@@ -58,7 +58,8 @@ services:
     autoDeploy: false
 
   # METTLE MCP server as a public Streamable HTTP endpoint (register the URL
-  # on Smithery after deploy: https://mettle-mcp.onrender.com/mcp).
+  # Consolidated into Creed-Space/mcp-gateway: https://creedspace-mcp.onrender.com/mettle/mcp
+  # (legacy standalone service mettle-mcp.onrender.com retired 2026-12-07).
   # The dual-mode Dockerfile serves stdio by default and flips to Streamable
   # HTTP on METTLE_MCP_TRANSPORT=http; Render injects $PORT. Every MCP request
   # authenticates a caller-owned METTLE API key against the canonical API and
@@ -83,7 +84,7 @@ services:
       - key: METTLE_MCP_ALLOW_INSECURE_HTTP
         value: "true"
       - key: METTLE_MCP_ALLOWED_HOSTS
-        value: mettle-mcp.onrender.com
+        value: creedspace-mcp.onrender.com
       - key: METTLE_MCP_REQUESTS_PER_MINUTE
         value: "60"
       - key: METTLE_MCP_MAX_GLOBAL_REQUESTS_PER_MINUTE
