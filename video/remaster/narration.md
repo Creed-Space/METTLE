@@ -14,7 +14,7 @@ The quick API offers a compact screening, including an arithmetic challenge that
 
 ## Twelve research lenses
 
-The separate authenticated API organises its own challenges into twelve suites, each exploring a different research hypothesis. Tasks are selected or generated for the session, while expected answers remain on the server. Responses are checked under the relevant policy, with the timing recorded alongside them. One suite uses an external evaluator: its answers are sent to Anthropic only when the party starting the session explicitly agrees. That choice makes the data boundary part of the experiment itself.
+The separate authenticated API organises its own challenges into twelve suites, each exploring a different research hypothesis. Tasks are selected or generated for the session, while expected answers remain on the server. Responses are checked under the relevant policy, with the timing recorded alongside them. One suite uses an external evaluator: its answers are sent to an external provider only when the party starting the session explicitly agrees. That choice makes the data boundary part of the experiment itself.
 
 ## Questions and evidence
 

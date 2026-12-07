@@ -501,7 +501,9 @@ html.js-reveal .scroll-reveal.visible, .scroll-reveal.visible {
     max-width: 920px;
     margin: 2rem auto 0;
     overflow: hidden;
-    background: #05060b;
+    isolation: isolate;
+    transform: translateZ(0);
+    background: #06070d;
     box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .video-frame video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }

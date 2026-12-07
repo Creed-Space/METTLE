@@ -122,48 +122,48 @@ solvers or relayed answers.
 Their interpretation therefore calls for
 care.
 
-00:01:49.870 --> 00:01:53.870
+00:01:49.300 --> 00:01:53.439
 The separate authenticated API organises its
 own
 
-00:01:53.990 --> 00:01:57.450
+00:01:53.600 --> 00:01:57.040
 challenges into twelve suites, each
 exploring a
 
-00:01:57.550 --> 00:01:59.270
+00:01:57.100 --> 00:01:58.539
 different research hypothesis.
 
-00:02:00.110 --> 00:02:02.550
+00:01:59.500 --> 00:02:01.940
 Tasks are selected or generated for the
 
-00:02:02.630 --> 00:02:05.489
+00:02:02.020 --> 00:02:05.359
 session, while expected answers remain on
 the
 
-00:02:05.630 --> 00:02:05.949
+00:02:05.500 --> 00:02:05.839
 server.
 
-00:02:06.710 --> 00:02:08.950
+00:02:06.740 --> 00:02:09.084
 Responses are checked under the relevant
 policy,
 
-00:02:09.270 --> 00:02:11.389
+00:02:09.445 --> 00:02:11.744
 with the timing recorded alongside them.
 
-00:02:12.310 --> 00:02:15.710
+00:02:12.685 --> 00:02:16.305
 One suite uses an external evaluator: its
 
-00:02:15.830 --> 00:02:17.990
-answers are sent to Anthropic only when
+00:02:16.405 --> 00:02:18.385
+answers are sent to an external provider
 
-00:02:18.070 --> 00:02:21.010
-the party starting the session explicitly
-agrees.
+00:02:18.845 --> 00:02:20.904
+only when the party starting the session
 
-00:02:21.830 --> 00:02:24.170
+00:02:21.085 --> 00:02:22.345
+explicitly agrees.
+
+00:02:23.085 --> 00:02:26.725
 That choice makes the data boundary part
-
-00:02:24.209 --> 00:02:25.629
 of the experiment itself.
 
 00:02:27.677 --> 00:02:31.416

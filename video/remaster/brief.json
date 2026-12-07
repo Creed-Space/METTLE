@@ -90,7 +90,7 @@
       "id": "04-suites",
       "chapter": "Twelve research lenses",
       "headline": "A family of experiments",
-      "text": "The separate authenticated API organises its own challenges into twelve suites, each exploring a different research hypothesis. Tasks are selected or generated for the session, while expected answers remain on the server. Responses are checked under the relevant policy, with the timing recorded alongside them. One suite uses an external evaluator: its answers are sent to Anthropic only when the party starting the session explicitly agrees. That choice makes the data boundary part of the experiment itself.",
+      "text": "The separate authenticated API organises its own challenges into twelve suites, each exploring a different research hypothesis. Tasks are selected or generated for the session, while expected answers remain on the server. Responses are checked under the relevant policy, with the timing recorded alongside them. One suite uses an external evaluator: its answers are sent to an external provider only when the party starting the session explicitly agrees. That choice makes the data boundary part of the experiment itself.",
       "visual": "Motion Canvas twelve research lenses arriving as a connected constellation, server boundary and consent"
     },
     {

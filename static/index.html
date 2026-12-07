@@ -52,7 +52,7 @@
     <!-- Typography: Space Grotesk (display) + Inter (body) + JetBrains Mono -->
     <link rel="stylesheet" href="/static/fonts.css?v=f7735764d5ad">
     <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css?v=06675447921e">
-    <link rel="stylesheet" href="/static/style.css?v=6843037ae27e">
+    <link rel="stylesheet" href="/static/style.css?v=5e89c4bfe21f">
 
     <!-- Structured Data -->
     <script type="application/ld+json">
@@ -160,9 +160,9 @@
                 </div>
                 <div class="scroll-reveal">
                     <div class="video-frame panel">
-                        <video id="explainer-video" width="1920" height="1080" poster="/static/mettle-explainer-poster.webp?v=ad0cf525bf61" preload="auto" controls playsinline aria-describedby="explainer-transcript-note">
-                            <source src="/static/mettle-explainer.mp4?v=2db1687a628f" type="video/mp4">
-                            <track kind="captions" src="/static/mettle-explainer.vtt?v=307dcaa89467" srclang="en" label="English">
+                        <video id="explainer-video" width="1920" height="1080" poster="/static/mettle-explainer-poster.webp?v=a4f603a33b62" preload="auto" controls playsinline aria-describedby="explainer-transcript-note">
+                            <source src="/static/mettle-explainer.mp4?v=10dd89f8be59" type="video/mp4">
+                            <track kind="captions" src="/static/mettle-explainer.vtt?v=b2769840fe93" srclang="en" label="English">
                         </video>
                         <button class="video-overlay" id="explainer-overlay" type="button" aria-label="Play the METTLE explainer video, 6 minutes 11 seconds">
                             <span class="video-play-btn"><i class="fa-solid fa-play" aria-hidden="true"></i></span>
@@ -177,7 +177,7 @@
                         <p>For decades, a familiar checkbox has asked us to prove that we are human. METTLE approaches the encounter from another direction, by offering challenges designed around machine capabilities and observing how a respondent performs. That shift opens an interesting experimental question: what can a carefully bounded interaction tell us about the behaviour of the system answering? The useful starting point is a measurement made in a particular session.</p>
                         <p>METTLE stands for Machine Evaluation Through Turing-inverse Logic Examination. Its experimental protocol places each session under a named, versioned policy, so the challenge, the response and the interpretation belong to an explicit frame of reference. The server records answers, timing and scores, creating a record that another party can examine. This gives a result a precise meaning: it describes observed behaviour under the conditions of that session.</p>
                         <p>The quick API offers a compact screening, including an arithmetic challenge that asks for the sum, difference or product of two eight-digit numbers within half a second. Other tasks ask the respondent to continue a generated token sequence or satisfy an exact formatting rule. Further challenges examine consistency, self-description and changes after feedback. These are observable response patterns, and they can be produced by people, models, purpose-built solvers or relayed answers. Their interpretation therefore calls for care.</p>
-                        <p>The separate authenticated API organises its own challenges into twelve suites, each exploring a different research hypothesis. Tasks are selected or generated for the session, while expected answers remain on the server. Responses are checked under the relevant policy, with the timing recorded alongside them. One suite uses an external evaluator: its answers are sent to Anthropic only when the party starting the session explicitly agrees. That choice makes the data boundary part of the experiment itself.</p>
+                        <p>The separate authenticated API organises its own challenges into twelve suites, each exploring a different research hypothesis. Tasks are selected or generated for the session, while expected answers remain on the server. Responses are checked under the relevant policy, with the timing recorded alongside them. One suite uses an external evaluator: its answers are sent to an external provider only when the party starting the session explicitly agrees. That choice makes the data boundary part of the experiment itself.</p>
                         <p>Some suite names express larger research questions about freedom, mission ownership and genuineness. Those questions give the work its intellectual direction, while the evidence remains the answers and self-reports gathered during the session. A suite score cannot establish freedom, agency, consciousness or identity. Keeping the research question distinct from the measured response allows us to investigate difficult ideas without making the result carry more meaning than the experiment supports.</p>
                         <p>The governance suite illustrates why this distinction matters. It scores responses to scenarios about rules and oversight, which are statements the respondent makes about itself. Governance metadata supplied through the Value Context Protocol is caller-provided and marked unverified. The measurement does not independently inspect the operator, a constitution, an action gate or a runtime control. Assessing those arrangements requires evidence from the arrangements themselves, alongside the challenge result.</p>
                         <p>Several controls help preserve the integrity of the interaction. Challenges vary between sessions, expected answers stay server-side, and rounds arrive one at a time. Session-bound bearer tokens and replay controls keep submissions attached to their proper context, while timing comes from the server&#x27;s own clock. These controls make simple reuse harder. They leave important limitations: relays, informed solvers, assisted respondents, leaks and evaluator error can still affect what an observed result means.</p>
@@ -431,7 +431,7 @@
                         </div>
                         <span class="suite-question">Can you THINK?</span>
                         <h3>LLM-Dynamic Verification</h3>
-                        <p>Model-generated challenges cover perspective shifting, structured constraint satisfaction, and metacognitive probing. Responses are sent to Anthropic for evaluation, so this suite runs only in sessions that explicitly allow third-party processing. Each session requests a fresh challenge; similarity and evaluator error remain possible. This suite is supplemental and cannot raise a credential tier.</p>
+                        <p>Model-generated challenges cover perspective shifting, structured constraint satisfaction, and metacognitive probing. Responses are sent to an external model provider for evaluation, so this suite runs only in sessions that explicitly allow third-party processing. Each session requests a fresh challenge; similarity and evaluator error remain possible. This suite is supplemental and cannot raise a credential tier.</p>
                         <span class="pill pill--neutral">Supplemental &middot; Opt-in</span>
                         <p class="suite-insight">Model generation makes challenges costlier to reconstruct in advance, but prompt leakage, transfer from semantically similar tasks, and gaming of the model evaluator remain open risks.</p>
                         <div class="suite-tags"><span class="suite-tag">Perspective Shifting</span><span class="suite-tag">Constraint Satisfaction</span><span class="suite-tag">Meta-Cognition</span></div>

@@ -46,11 +46,12 @@ let TOTAL_FRAMES: Int = 11132 // 371.0667s @ 30fps exact match to approved audio
     return easeOutCubic((t - start) / max(1e-4, dur))
 }
 
-@inline(__always) func sceneAlpha(_ t: Double, _ start: Double, _ end: Double, fadeIn: Double = 0.75, fadeOut: Double = 0.75) -> Double {
-    let aIn = start <= 0.01 ? smoothstep(0.0, 0.85, t) : smoothstep(start - fadeIn * 0.45, start + fadeIn * 0.55, t)
+@inline(__always) func sceneAlpha(_ t: Double, _ start: Double, _ end: Double, fadeIn: Double = 0.55, fadeOut: Double = 0.50) -> Double {
+    // Clean dip-through-backdrop transition so adjacent chapter headlines never overlap
+    let aIn = start <= 0.01 ? smoothstep(0.0, 0.75, t) : smoothstep(start + 0.08, start + 0.08 + fadeIn, t)
     let aOut = end >= TOTAL_DURATION - 0.3
         ? (1.0 - smoothstep(TOTAL_DURATION - 1.35, TOTAL_DURATION - 0.15, t))
-        : (1.0 - smoothstep(end - fadeOut * 0.55, end + fadeOut * 0.45, t))
+        : (1.0 - smoothstep(end - fadeOut - 0.08, end - 0.08, t))
     return clamp01(aIn * aOut)
 }
 
@@ -117,7 +118,10 @@ final class Assets {
     var markImg: CGImage?
     var spriteSharp: CGImage!
     var spriteMid: CGImage!
-    var spriteBokeh: CGImage!
+    var bgBasePtr: UnsafeMutableRawPointer!
+    var glowTealImg: CGImage!
+    var glowGoldImg: CGImage!
+    var glowSkyImg: CGImage!
 
     init(assetsDir: String) {
         let fDir = assetsDir + "/fonts/"
@@ -133,7 +137,54 @@ final class Assets {
 
         spriteSharp = makeBokehSprite(size: 28, r: 0.48, g: 0.92, b: 0.85, sharpness: 0.92)
         spriteMid   = makeBokehSprite(size: 40, r: 0.25, g: 0.76, b: 0.74, sharpness: 0.50)
-        spriteBokeh = makeBokehSprite(size: 56, r: 0.18, g: 0.60, b: 0.68, sharpness: 0.22)
+
+        glowTealImg = makeGlowOrbImage(size: 128, color: RGBA(hex: 0x14B8A6, a: 1.0))
+        glowGoldImg = makeGlowOrbImage(size: 128, color: RGBA(hex: 0xE6BE7A, a: 1.0))
+        glowSkyImg  = makeGlowOrbImage(size: 128, color: RGBA(hex: 0x38BDF8, a: 1.0))
+        bgBasePtr   = makeBgBaseBuffer()
+    }
+
+    deinit {
+        bgBasePtr?.deallocate()
+    }
+
+    private func makeGlowOrbImage(size: Int, color: RGBA) -> CGImage {
+        let c = CGContext(
+            data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
+            space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        )!
+        let half = CGFloat(size) * 0.5
+        let grad = CGGradient(colorsSpace: colorSpace, colors: [
+            color.withAlpha(1.0).cgColor,
+            color.withAlpha(0.34).cgColor,
+            color.withAlpha(0.0).cgColor
+        ] as CFArray, locations: [0.0, 0.42, 1.0])!
+        c.drawRadialGradient(grad, startCenter: CGPoint(x: half, y: half), startRadius: 0,
+                             endCenter: CGPoint(x: half, y: half), endRadius: half, options: [])
+        return c.makeImage()!
+    }
+
+    private func makeBgBaseBuffer() -> UnsafeMutableRawPointer {
+        let byteCount = W * H * 4
+        let ptr = UnsafeMutableRawPointer.allocate(byteCount: byteCount, alignment: 64)
+        let c = CGContext(
+            data: ptr, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4,
+            space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        )!
+        let bgGrad = CGGradient(colorsSpace: colorSpace, colors: [
+            RGBA(hex: 0x06070D).cgColor,
+            RGBA(hex: 0x0A0E19).cgColor,
+            RGBA(hex: 0x070912).cgColor
+        ] as CFArray, locations: [0.0, 0.55, 1.0])!
+        c.drawLinearGradient(bgGrad, start: CGPoint(x: 0, y: CGFloat(H)), end: CGPoint(x: CGFloat(W), y: 0), options: [])
+        let vig = CGGradient(colorsSpace: colorSpace, colors: [
+            RGBA(0, 0, 0, 0.0).cgColor,
+            RGBA(hex: 0x06070D, a: 0.42).cgColor
+        ] as CFArray, locations: [0.62, 1.0])!
+        c.drawRadialGradient(vig,
+                             startCenter: CGPoint(x: Double(W) * 0.5, y: Double(H) * 0.5), startRadius: 360,
+                             endCenter: CGPoint(x: Double(W) * 0.5, y: Double(H) * 0.5), endRadius: 1180, options: [.drawsAfterEndLocation])
+        return ptr
     }
 
     private func loadFont(_ path: String) -> CGFont {
@@ -387,8 +438,8 @@ func drawFooterNote(_ ctx: CGContext, assets: Assets, text: String, accent: RGBA
 // MARK: - Continuous 3D Silk-Ribbon Particle Wave Backdrop
 
 final class SilkWaveBackdrop {
-    let cols = 72
-    let rows = 38
+    let cols = 60
+    let rows = 32
     var sx: [Double]
     var sy: [Double]
     var sz: [Double]
@@ -407,61 +458,63 @@ final class SilkWaveBackdrop {
     }
 
     func draw(_ ctx: CGContext, t: Double, assets: Assets) {
-        let bgGrad = CGGradient(colorsSpace: colorSpace, colors: [
-            RGBA(hex: 0x06070D).cgColor,
-            RGBA(hex: 0x0A0E19).cgColor,
-            RGBA(hex: 0x070912).cgColor
-        ] as CFArray, locations: [0.0, 0.55, 1.0])!
-        ctx.drawLinearGradient(bgGrad, start: CGPoint(x: 0, y: 0), end: CGPoint(x: CGFloat(W), y: CGFloat(H)), options: [])
+        if let dst = ctx.data {
+            memcpy(dst, assets.bgBasePtr, W * H * 4)
+        }
 
-        // Bookend prominence on opening (0..33s) and close (335..371s); calm depth in middle chapters
+        // Bookend prominence on opening (0..33s) and close (335..371s); serene depth in middle chapters
         let isBookend = clamp01((1.0 - smoothstep(26.0, 34.0, t)) + smoothstep(334.0, 342.0, t))
         let isMidDark = 1.0 - isBookend
 
-        let originX = Double(W) * (0.52 + sin(t * 0.032) * 0.025)
-        let originY = Double(H) * lerp(0.71, 0.81, isMidDark)
+        let originX = Double(W) * (0.51 + sin(t * 0.025) * 0.018)
+        let originY = Double(H) * lerp(0.71, 0.80, isMidDark)
         let fov = 1520.0
-        let focalDepth = 5.4 + sin(t * 0.055) * 0.30
-        let pitch = lerp(0.24, 0.29, isMidDark)
+        let focalDepth = 5.4 + sin(t * 0.04) * 0.22
+        let pitch = lerp(0.24, 0.28, isMidDark)
         let cosP = cos(pitch), sinP = sin(pitch)
-        let roll = lerp(-0.20, -0.10, isMidDark) + sin(t * 0.04) * 0.025
+        let roll = lerp(-0.18, -0.09, isMidDark) + sin(t * 0.03) * 0.018
         let cosR = cos(roll), sinR = sin(roll)
         let camY = 1.65
         let camZ = -1.15
-        let phase = t * 0.19
-        let intensity = lerp(1.02, 0.52, isMidDark)
+        let phase = t * 0.11
+        let intensity = lerp(0.95, 0.46, isMidDark)
 
-        // Subtle atmospheric under-glow (warm brass shift during caution/governance beats 147..258s)
+        // Pre-rendered radial glow sprites (zero per-frame radial gradient math)
         let brassMood = smoothstep(144.0, 152.0, t) * (1.0 - smoothstep(254.0, 262.0, t))
-        let glowX = Double(W) * (0.70 - sin(t * 0.035) * 0.07)
-        let glowY = Double(H) * lerp(0.58, 0.74, isMidDark)
-        drawGlowOrb(ctx, cx: glowX, cy: glowY, radius: 900, color: RGBA(hex: 0x14B8A6, a: (0.095 - 0.03 * brassMood) * intensity))
-        drawGlowOrb(ctx, cx: Double(W) * 0.25, cy: Double(H) * 0.82, radius: 680,
-                    color: brassMood > 0.02
-                        ? RGBA(hex: 0xE6BE7A, a: 0.055 * brassMood + 0.02)
-                        : RGBA(hex: 0x38BDF8, a: 0.042 * intensity))
+        let glowX = Double(W) * (0.68 - sin(t * 0.028) * 0.05)
+        let glowY = Double(H) * lerp(0.58, 0.72, isMidDark)
+        let r1 = 840.0
+        drawImageTopLeft(ctx, assets.glowTealImg,
+                         rect: CGRect(x: glowX - r1, y: glowY - r1, width: r1 * 2, height: r1 * 2),
+                         alpha: (0.09 - 0.028 * brassMood) * intensity)
+        let r2 = 620.0
+        let gx2 = Double(W) * 0.26
+        let gy2 = Double(H) * 0.80
+        drawImageTopLeft(ctx, brassMood > 0.02 ? assets.glowGoldImg : assets.glowSkyImg,
+                         rect: CGRect(x: gx2 - r2, y: gy2 - r2, width: r2 * 2, height: r2 * 2),
+                         alpha: brassMood > 0.02 ? (0.05 * brassMood + 0.018) : (0.038 * intensity))
 
         for row in 0..<rows {
             let vNorm = Double(row) / Double(rows - 1)
-            let zWorld = 2.55 + pow(vNorm, 1.32) * 11.4
+            let zWorld = 2.65 + pow(vNorm, 1.32) * 11.2
             let rowOff = row * cols
 
             for col in 0..<cols {
                 let uNorm = Double(col) / Double(cols - 1)
-                let xWorld = (uNorm - 0.5) * 17.4
+                let xWorld = (uNorm - 0.5) * 16.8
 
-                let crestCenter = 0.35 + (uNorm - 0.5) * 0.16 + sin(uNorm * 3.1 - phase * 0.65) * 0.05
+                let crestCenter = 0.35 + (uNorm - 0.5) * 0.16 + sin(uNorm * 3.1 - phase * 0.65) * 0.045
                 let d1 = (vNorm - crestCenter) * 3.15
-                let primaryFold = exp(-(d1 * d1)) * 1.22
+                let primaryFold = exp(-(d1 * d1)) * 1.18
                 let d2 = (vNorm - 0.76 + (uNorm - 0.44) * 0.16) * 3.5
-                let rearFold = exp(-(d2 * d2)) * 0.66
+                let rearFold = exp(-(d2 * d2)) * 0.62
                 let d3 = (vNorm - 0.14 - (uNorm - 0.5) * 0.12) * 4.1
-                let valleyDip = -exp(-(d3 * d3)) * 0.34
+                let valleyDip = -exp(-(d3 * d3)) * 0.32
                 let undulation =
-                    sin(uNorm * 5.2 - vNorm * 3.4 - phase) * 0.26 +
-                    cos(uNorm * 3.1 + vNorm * 4.1 - phase * 0.72) * 0.19 +
-                    sin(uNorm * 9.4 - vNorm * 6.5 + phase * 1.05) * 0.05
-                let diagTilt = (uNorm - 0.5) * 0.90
+                    sin(uNorm * 5.2 - vNorm * 3.4 - phase) * 0.24 +
+                    cos(uNorm * 3.1 + vNorm * 4.1 - phase * 0.72) * 0.18 +
+                    sin(uNorm * 9.4 - vNorm * 6.5 + phase * 1.05) * 0.04
+                let diagTilt = (uNorm - 0.5) * 0.86
                 let yWorld = primaryFold + rearFold + valleyDip + undulation + diagTilt - 0.74
 
                 let dy = yWorld - camY
@@ -470,8 +523,9 @@ final class SilkWaveBackdrop {
                 let zP = -dy * sinP + dz * cosP
 
                 let idx = rowOff + col
-                if zP <= 0.6 {
+                if zP <= 0.75 {
                     sz[idx] = -1
+                    sa[idx] = 0
                     continue
                 }
 
@@ -481,90 +535,98 @@ final class SilkWaveBackdrop {
                 let px = originX + xR * scale
                 let py = originY - yR * scale
 
-                let coc = min(1.0, abs(zP - focalDepth) / 5.1)
+                // Smooth 4-edge screen fade mask prevents any particle or wireframe popping near frame borders
+                let screenMask =
+                    smoothstep(48.0, 220.0, px) *
+                    smoothstep(48.0, 220.0, Double(W) - px) *
+                    smoothstep(36.0, 180.0, py) *
+                    smoothstep(36.0, 190.0, Double(H) - py)
+
+                let coc = min(1.0, abs(zP - focalDepth) / 5.2)
                 let ridgeLift = clamp01((yWorld + 0.65) / 1.9)
-                let farFade = max(0.0, 1.0 - pow(vNorm, 1.9))
-                let nearFade = min(1.0, vNorm * 5.5 + 0.16)
-                let edgeFade = min(1.0, min(uNorm, 1.0 - uNorm) * 6.5 + 0.12)
+                let farFade = max(0.0, 1.0 - pow(vNorm, 1.85))
+                let nearFade = smoothstep(0.0, 0.20, vNorm)
+                let edgeFade = smoothstep(0.0, 0.16, uNorm) * smoothstep(0.0, 0.16, 1.0 - uNorm)
 
                 let focusBoost = 1.0 - coc * 0.45
-                let alpha = (0.12 + ridgeLift * 0.50) * focusBoost * farFade * nearFade * edgeFade * intensity
-                let baseRadius = (0.90 + ridgeLift * 0.60) * (scale / 235.0)
-                let radius = baseRadius * (1.0 + coc * 2.0)
+                let alpha = (0.12 + ridgeLift * 0.48) * focusBoost * farFade * nearFade * edgeFade * screenMask * intensity
+                let baseRadius = (0.88 + ridgeLift * 0.56) * (scale / 235.0)
+                let radius = baseRadius * (1.0 + coc * 1.75)
 
                 sx[idx] = px
                 sy[idx] = py
                 sz[idx] = zP
-                sr[idx] = max(0.75, min(9.0, radius))
+                sr[idx] = max(0.75, min(7.5, radius))
                 sa[idx] = clamp01(alpha)
                 scoc[idx] = coc
             }
         }
 
-        // Batched focal wireframe filaments
-        ctx.saveGState()
-        ctx.setLineWidth(0.75)
-        let bands: [(Double, Double, Double)] = [(0.0, 0.22, 0.11 * intensity), (0.22, 0.38, 0.05 * intensity)]
-        for (minC, maxC, bAlpha) in bands {
-            ctx.setStrokeColor(RGBA(0.35, 0.80, 0.78, bAlpha).cgColor)
-            ctx.beginPath()
-            for row in 0..<rows {
-                let rowOff = row * cols
-                for col in 0..<cols {
-                    let i = rowOff + col
-                    if sz[i] < 0 || sa[i] < 0.13 { continue }
-                    let c = scoc[i]
-                    if c < minC || c >= maxC { continue }
-                    let x1 = sx[i], y1 = sy[i]
-                    if x1 < -40 || x1 > Double(W) + 40 || y1 < -40 || y1 > Double(H) + 40 { continue }
-                    if col + 1 < cols && sz[i + 1] > 0 && scoc[i + 1] < 0.44 {
-                        ctx.move(to: CGPoint(x: x1, y: y1))
-                        ctx.addLine(to: CGPoint(x: sx[i + 1], y: sy[i + 1]))
+        // Single-pass 3-bucket edge-faded focal wireframe paths
+        let p0 = CGMutablePath()
+        let p1 = CGMutablePath()
+        let p2 = CGMutablePath()
+        for row in 0..<rows {
+            let rowOff = row * cols
+            for col in 0..<cols {
+                let i = rowOff + col
+                if sz[i] < 0 || sa[i] < 0.035 { continue }
+                let focusA = 1.0 - smoothstep(0.18, 0.48, scoc[i])
+                if focusA <= 0.05 { continue }
+                let pt0 = CGPoint(x: sx[i], y: sy[i])
+
+                if col + 1 < cols && sz[i + 1] > 0 && sa[i + 1] >= 0.035 {
+                    let segA = min(sa[i], sa[i + 1]) * focusA * 0.28
+                    if segA >= 0.016 {
+                        let target = segA < 0.055 ? p0 : (segA < 0.115 ? p1 : p2)
+                        target.move(to: pt0)
+                        target.addLine(to: CGPoint(x: sx[i + 1], y: sy[i + 1]))
                     }
-                    if row + 1 < rows && sz[i + cols] > 0 && scoc[i + cols] < 0.44 {
-                        ctx.move(to: CGPoint(x: x1, y: y1))
-                        ctx.addLine(to: CGPoint(x: sx[i + cols], y: sy[i + cols]))
+                }
+                if row + 1 < rows && sz[i + cols] > 0 && sa[i + cols] >= 0.035 {
+                    let segA = min(sa[i], sa[i + cols]) * focusA * 0.28
+                    if segA >= 0.016 {
+                        let target = segA < 0.055 ? p0 : (segA < 0.115 ? p1 : p2)
+                        target.move(to: pt0)
+                        target.addLine(to: CGPoint(x: sx[i + cols], y: sy[i + cols]))
                     }
                 }
             }
+        }
+        ctx.saveGState()
+        ctx.setLineWidth(0.75)
+        for (path, alpha) in [(p0, 0.036), (p1, 0.082), (p2, 0.145)] {
+            ctx.setStrokeColor(RGBA(0.35, 0.80, 0.78, alpha).cgColor)
+            ctx.addPath(path)
             ctx.strokePath()
         }
         ctx.restoreGState()
 
-        // Luminous silk particles back-to-front
+        // Luminous silk particles back-to-front (smoothly faded to zero before frame borders)
         ctx.saveGState()
         for row in stride(from: rows - 1, through: 0, by: -1) {
             let rowOff = row * cols
             for col in 0..<cols {
                 let i = rowOff + col
                 let alpha = sa[i]
-                if sz[i] < 0 || alpha < 0.015 { continue }
+                if sz[i] < 0 || alpha < 0.014 { continue }
                 let x = sx[i], y = sy[i], r = sr[i]
-                if x + r * 3 < 0 || x - r * 3 > Double(W) || y + r * 3 < 0 || y - r * 3 > Double(H) { continue }
                 let coc = scoc[i]
-                let sp = coc < 0.30 ? assets.spriteSharp! : (coc < 0.64 ? assets.spriteMid! : assets.spriteBokeh!)
-                let dr = coc < 0.30 ? r * 2.35 : r * 2.1
+                let sp = coc < 0.34 ? assets.spriteSharp! : assets.spriteMid!
+                let dr = coc < 0.34 ? r * 2.2 : r * 2.0
                 ctx.setAlpha(CGFloat(alpha))
                 ctx.draw(sp, in: CGRect(x: x - dr, y: y - dr, width: dr * 2, height: dr * 2))
             }
         }
         ctx.restoreGState()
 
-        // Upper obsidian readability veil + outer optical vignette
+        // Upper readability veil (fast vertical linear gradient over top 420px only)
         let topVeil = CGGradient(colorsSpace: colorSpace, colors: [
-            RGBA(hex: 0x06070E, a: 0.80).cgColor,
-            RGBA(hex: 0x06070E, a: 0.30).cgColor,
+            RGBA(hex: 0x06070E, a: 0.78).cgColor,
+            RGBA(hex: 0x06070E, a: 0.24).cgColor,
             RGBA(hex: 0x06070E, a: 0.0).cgColor
         ] as CFArray, locations: [0.0, 0.52, 1.0])!
-        ctx.drawLinearGradient(topVeil, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: 460), options: [])
-
-        let vig = CGGradient(colorsSpace: colorSpace, colors: [
-            RGBA(0, 0, 0, 0.0).cgColor,
-            RGBA(0, 0, 0, 0.38).cgColor
-        ] as CFArray, locations: [0.58, 1.0])!
-        ctx.drawRadialGradient(vig,
-                               startCenter: CGPoint(x: Double(W) * 0.5, y: Double(H) * 0.5), startRadius: 340,
-                               endCenter: CGPoint(x: Double(W) * 0.5, y: Double(H) * 0.5), endRadius: 1220, options: [.drawsAfterEndLocation])
+        ctx.drawLinearGradient(topVeil, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: 420), options: [])
     }
 }
 
@@ -1271,7 +1333,7 @@ func drawScene04TwelveLenses(_ ctx: CGContext, t: Double, assets: Assets) {
         ctx.restoreGState()
     }
 
-    // Right Column: Server Boundary Panel (120.1s) + Explicit Anthropic Consent Gate (132.3s)
+    // Right Column: Server Boundary Panel (120.1s) + Explicit External Consent Gate (132.3s)
     let sbIn = ramp(t, 120.1, 0.85)
     if sbIn > 0.01 {
         let sbRect = CGRect(x: 1326, y: 294 + (1.0 - sbIn) * 18.0, width: 484, height: 248)
@@ -1287,8 +1349,9 @@ func drawScene04TwelveLenses(_ ctx: CGContext, t: Double, assets: Assets) {
         ]
         for (i, row) in rows.enumerated() {
             let rp = ramp(t, row.2, 0.55)
+            if rp <= 0.01 { continue }
             let ry = sbRect.minY + 64 + Double(i) * 56.0
-            fillRoundedRect(ctx, CGRect(x: sbRect.minX + 24, y: ry, width: sbRect.width - 48, height: 46), radius: 10, fill: C_INSET, stroke: C_BORDER_W)
+            fillRoundedRect(ctx, CGRect(x: sbRect.minX + 24, y: ry, width: sbRect.width - 48, height: 46), radius: 10, fill: C_INSET.withAlpha(0.96 * rp), stroke: C_BORDER_W.withAlpha(0.14 * rp))
             drawText(ctx, row.0, x: sbRect.minX + 40, y: ry + 12, font: assets.ctFont(assets.bodySemi, size: 16), color: C_TEXT.withAlpha(rp))
             drawText(ctx, row.1, x: sbRect.maxX - 40, y: ry + 13, font: assets.ctFont(assets.monoReg, size: 13.5), color: C_TEAL_HI.withAlpha(rp), align: 2)
         }
@@ -1302,7 +1365,7 @@ func drawScene04TwelveLenses(_ ctx: CGContext, t: Double, assets: Assets) {
         ctx.setAlpha(CGFloat(consentFocus))
         drawText(ctx, "SUITE 12 · EXTERNAL DATA BOUNDARY", x: cgRect.minX + 28, y: cgRect.minY + 24,
                  font: assets.ctFont(assets.monoMed, size: 14), color: C_SKY, tracking: 2.0)
-        drawWrappedText(ctx, "Answers are sent to Anthropic only when the caller starting the session explicitly agrees.",
+        drawWrappedText(ctx, "Answers are sent to an external provider only when the caller starting the session explicitly agrees.",
                         x: cgRect.minX + 28, y: cgRect.minY + 62, width: cgRect.width - 56,
                         font: assets.ctFont(assets.bodyReg, size: 20), color: C_TEXT, lineHeight: 30)
 
@@ -1993,7 +2056,8 @@ var mode = "stills"
 var assetsDir = ""
 var outDir = ""
 var posterPath = ""
-var maxFrames = TOTAL_FRAMES
+var startFrame = 0
+var endFrame = TOTAL_FRAMES
 
 var ai = 1
 while ai < args.count {
@@ -2012,7 +2076,13 @@ while ai < args.count {
         if ai < args.count { posterPath = args[ai] }
     case "--frames":
         ai += 1
-        if ai < args.count, let n = Int(args[ai]) { maxFrames = min(TOTAL_FRAMES, max(1, n)) }
+        if ai < args.count, let n = Int(args[ai]) { endFrame = min(TOTAL_FRAMES, max(1, n)) }
+    case "--start-frame":
+        ai += 1
+        if ai < args.count, let n = Int(args[ai]) { startFrame = min(TOTAL_FRAMES, max(0, n)) }
+    case "--end-frame":
+        ai += 1
+        if ai < args.count, let n = Int(args[ai]) { endFrame = min(TOTAL_FRAMES, max(0, n)) }
     default: break
     }
     ai += 1
@@ -2039,7 +2109,7 @@ ctx.setAllowsAntialiasing(true)
 ctx.setShouldAntialias(true)
 ctx.setAllowsFontSmoothing(true)
 ctx.setShouldSmoothFonts(true)
-ctx.interpolationQuality = .high
+ctx.interpolationQuality = .low
 
 if !posterPath.isEmpty {
     // Crisp settled opening hero frame at t = 29.8s (headline + pillars + question + astrolabe all settled)
@@ -2079,55 +2149,33 @@ if mode == "stills" {
     let dt = Date().timeIntervalSince(t0)
     fputs(String(format: "Rendered %d stills in %.2fs (%.1f ms/frame)\n", samples.count, dt, (dt / Double(samples.count)) * 1000.0), stderr)
 } else if mode == "pipe" {
+    // Strictly single-threaded per process to avoid macOS CoreGraphics/CoreText
+    // concurrent rasterizer races that corrupt rounded-rect corners and edges.
+    // Parallelize across independent OS processes with --start-frame / --end-frame.
     let stdoutFd = FileHandle.standardOutput.fileDescriptor
     let t0 = Date()
-    let workers = 8
-    var workerBufs: [UnsafeMutableRawPointer] = []
-    var workerCtxs: [CGContext] = []
-    var workerBacks: [SilkWaveBackdrop] = []
-    for _ in 0..<workers {
-        let b = UnsafeMutableRawPointer.allocate(byteCount: byteCount, alignment: 64)
-        let c = CGContext(
-            data: b, width: W, height: H, bitsPerComponent: 8, bytesPerRow: bytesPerRow,
-            space: colorSpace, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-        )!
-        c.setAllowsAntialiasing(true)
-        c.setShouldAntialias(true)
-        c.setAllowsFontSmoothing(true)
-        c.setShouldSmoothFonts(true)
-        c.interpolationQuality = .high
-        workerBufs.append(b)
-        workerCtxs.append(c)
-        workerBacks.append(SilkWaveBackdrop())
-    }
-    defer { for b in workerBufs { b.deallocate() } }
-
-    var f = 0
-    while f < maxFrames {
-        let count = min(workers, maxFrames - f)
-        let baseFrame = f
-        DispatchQueue.concurrentPerform(iterations: count) { slot in
-            autoreleasepool {
-                renderFrame(workerCtxs[slot], frame: baseFrame + slot, backdrop: workerBacks[slot], assets: assets)
-            }
+    let totalCount = max(0, endFrame - startFrame)
+    var rendered = 0
+    for f in startFrame..<endFrame {
+        autoreleasepool {
+            renderFrame(ctx, frame: f, backdrop: backdrop, assets: assets)
         }
-        for slot in 0..<count {
-            var written = 0
-            let buf = workerBufs[slot]
-            while written < byteCount {
-                let n = write(stdoutFd, buf.advanced(by: written), byteCount - written)
-                if n <= 0 {
-                    fputs("Pipe closed early at frame \(baseFrame + slot)\n", stderr)
-                    exit(1)
-                }
-                written += n
+        var written = 0
+        while written < byteCount {
+            let n = write(stdoutFd, buffer.advanced(by: written), byteCount - written)
+            if n <= 0 {
+                fputs("Pipe closed early at frame \(f)\n", stderr)
+                exit(1)
             }
+            written += n
         }
-        f += count
-        if f % 600 < workers || f >= maxFrames {
+        rendered += 1
+        if rendered % 300 == 0 || f + 1 >= endFrame {
             let elapsed = Date().timeIntervalSince(t0)
-            let fpsNow = elapsed > 0.01 ? Double(f) / elapsed : 0
-            fputs(String(format: "Frame %d/%d (%.1f%%) — %.1f fps\n", f, maxFrames, Double(f) * 100.0 / Double(maxFrames), fpsNow), stderr)
+            let fpsNow = elapsed > 0.01 ? Double(rendered) / elapsed : 0
+            fputs(String(format: "Shard [%d..%d] %d/%d (%.1f%%) — %.1f fps\n",
+                         startFrame, endFrame, rendered, totalCount,
+                         Double(rendered) * 100.0 / Double(max(1, totalCount)), fpsNow), stderr)
         }
     }
 }

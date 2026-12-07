@@ -9,12 +9,16 @@ rendered in Swift with zero AI-generated video or images, using METTLE's
 self-hosted brand fonts (`Space Grotesk`, `Inter`, `JetBrains Mono`) and the
 Witnessed Flame SVG mark over a continuous 3D silk-wave backdrop.
 
-The remaster retains the approved October 2026 audio mix bit-identically
-(Gemini 3.8 expressive professor narration and Lyria 3 Pro instrumental score,
-371.066667s) and the exact 125-cue measured MAI-Transcribe 2 captions in
-`static/mettle-explainer.vtt` and `static/index.html`. The earlier October 2026
-remaster recipe and provenance remain archived under [`remaster/`](remaster/README.md)
-and `video/build/remaster/`. No publication or deployment is included.
+The remaster pairs the approved October 2026 Lyria 3 Pro instrumental score and
+Gemini 3.8 expressive professor narration (`Sadaltager`, with Chapter 04
+re-voiced in December 2026 using the same voice direction to keep provider copy
+vendor-neutral, `371.066667s`) with the exact 125-cue measured MAI-Transcribe 2
+captions in `static/mettle-explainer.vtt` and `static/index.html`. Frames are
+rendered in isolated single-threaded OS shards to avoid CoreGraphics rasterizer
+contention and encoded with 2-pass Rec.709 VBR H.264 (`-movflags +faststart`).
+The earlier October 2026 remaster recipe and provenance remain archived under
+[`remaster/`](remaster/README.md) and `video/build/remaster/`. No publication or
+deployment is included.
 
 Working if: the video and poster pass asset fingerprint checks, full FFmpeg
 decode, visual frame inspection, size budget (`<= 15 MB`), and local browser
