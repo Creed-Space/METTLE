@@ -240,9 +240,21 @@ def load_contract(blueprint_path: Path, deployment_path: Path) -> dict[str, Any]
                 f"blueprint services lack deployment bindings in "
                 f"{_blueprint_label(source_path)}: {missing}"
             )
+    raw_retired = deployment.get("retired_services", [])
+    if not isinstance(raw_retired, list) or any(
+        not isinstance(item, str) or not item.strip() for item in raw_retired
+    ):
+        raise ValueError("retired_services must be a list of service names")
+    retired_services = sorted(set(raw_retired))
+    overlap_retired = set(retired_services) & set(services)
+    if overlap_retired:
+        raise ValueError(
+            f"services cannot be both active and retired: {sorted(overlap_retired)}"
+        )
     return {
         "repository": deployment["repository"],
         "services": services,
+        "retired_services": retired_services,
         "blueprint_sha256": {
             _blueprint_label(path): _sha256(path) for path in sorted(blueprints)
         },
@@ -273,14 +285,26 @@ def load_secret_fingerprints(
         for name, service in contract["services"].items()
         for filename in service["secret_files"]
     )
-    if set(fingerprints) != expected:
+    retired_prefixes = tuple(
+        f"{name}." for name in contract.get("retired_services", ())
+    )
+    missing = expected - set(fingerprints)
+    unexpected = {
+        key
+        for key in set(fingerprints) - expected
+        if not (retired_prefixes and key.startswith(retired_prefixes))
+    }
+    if missing or unexpected:
         raise ValueError(
             "secret fingerprint inventory does not match reviewed secret keys"
         )
-    for fingerprint in fingerprints.values():
+    active: dict[str, str] = {}
+    for key in sorted(expected):
+        fingerprint = fingerprints[key]
         if not isinstance(fingerprint, str) or not _SHA256_RE.fullmatch(fingerprint):
             raise ValueError("secret fingerprint inventory contains an invalid digest")
-    return dict(fingerprints)
+        active[key] = fingerprint
+    return active
 
 
 def _request(path: str, token: str) -> object:

@@ -1,8 +1,9 @@
 {
   "schema_version": "1.0",
   "repository": "https://github.com/Creed-Space/METTLE",
-  "required_blueprints": [
-    "holder/render.yaml"
+  "retired_services": [
+    "mettle-mcp",
+    "mettle-holder-staging"
   ],
   "services": [
     {
@@ -14,25 +15,6 @@
       "provider_secret_keys": [
         "METTLE_ANTHROPIC_API_KEY",
         "METTLE_API_KEYS"
-      ]
-    },
-    {
-      "blueprint_name": "mettle-holder-staging",
-      "blueprint_path": "holder/render.yaml",
-      "service_id": "srv-d9b36jjeo5us73drljbg",
-      "workspace_id": "tea-d016ri2li9vc739s1sc0",
-      "workspace_name": "METTLE",
-      "provider_secret_keys": [
-        "METTLE_HOLDER_DATABASE_URL",
-        "METTLE_HOLDER_VAULT_URL"
-      ],
-      "provider_secret_files": [
-        "mettle-holder-vault-ca.pem",
-        "mettle-holder-vault-public-key.pem",
-        "mettle-holder-vault-token",
-        "mettle-holder-policy.json",
-        "mettle-holder-control-token",
-        "mettle-holder-state-hmac-key"
       ]
     }
   ]

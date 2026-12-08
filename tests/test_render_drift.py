@@ -419,3 +419,30 @@ def test_render_checker_rejects_redirects_before_forwarding_bearer() -> None:
             {},
             "https://attacker.example/capture",
         )
+
+
+def test_secret_fingerprints_ignore_only_explicitly_retired_services(
+    tmp_path: Path,
+) -> None:
+    blueprint, deployment = _contract_files(tmp_path)
+    payload = json.loads(deployment.read_text())
+    payload["retired_services"] = ["retired-staging"]
+    deployment.write_text(json.dumps(payload))
+    contract = load_contract(blueprint, deployment)
+    live = _live()
+    fingerprints = _fingerprints(contract, live)
+    fingerprints["retired-staging.OLD_SECRET"] = "a" * 64
+
+    loaded = render_drift.load_secret_fingerprints(
+        json.dumps({"schema_version": "1.0", "fingerprints": fingerprints}),
+        contract,
+    )
+    assert "retired-staging.OLD_SECRET" not in loaded
+    assert set(loaded) == set(_fingerprints(contract, live))
+
+    fingerprints["unlisted-service.EXTRA"] = "b" * 64
+    with pytest.raises(ValueError, match="does not match reviewed secret keys"):
+        render_drift.load_secret_fingerprints(
+            json.dumps({"schema_version": "1.0", "fingerprints": fingerprints}),
+            contract,
+        )
