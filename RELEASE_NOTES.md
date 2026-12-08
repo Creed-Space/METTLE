@@ -1,5 +1,27 @@
 # METTLE release notes
 
+## [0.5.12]
+
+### Credential schema
+
+Credential schema `1.1` and suite policy `2026-08-14` remain unchanged.
+
+### Suite policy
+
+Challenge generation, scoring, response windows, and tier eligibility remain unchanged from `0.5.9`.
+
+### Public key changes
+
+No signing key, discovery format, or verification-key rotation is included.
+
+### Compatibility
+
+All public API routes, credential formats, Python 3.10 through 3.14 support, and the eleven public MCP tools remain compatible. Includes the full UI typography and copy polish pass across static pages (`index.html`, `about.html`, `docs.html`, `test.html`, `404.html`, `style.css`, `docs.css`), the re-rendered 2:00 procedural explainer video and poster, and the updated single-service `mettle-api` Render promotion contract. Package, API, CLI, OpenAPI, and registry versions advance together.
+
+### Known limitations
+
+Passing results do not prove identity, substrate, or suitability for access. Independent protocol, cryptographic, privacy, adversarial ML, accessibility, and bilateral reviews remain pending. Rights-cleared held-out evaluation and deployment-specific key, recovery, and deletion receipts are still required.
+
 ## [0.5.11]
 
 ### Credential schema
