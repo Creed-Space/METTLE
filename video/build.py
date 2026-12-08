@@ -44,6 +44,12 @@ REPO = Path(__file__).resolve().parent.parent
 WORK = REPO / "video" / "build"
 CACHE = REPO / "video" / "tts-cache"
 STATIC = WORK / "legacy-export"
+PROMOTED_STATIC = REPO / "static"
+PROMOTED_OUTPUTS = (
+    "mettle-explainer.mp4",
+    "mettle-explainer.vtt",
+    "mettle-explainer-poster.webp",
+)
 FONTS = REPO / "static" / "fonts"
 
 TTS_MODEL = "gemini-3.1-flash-tts-preview"
@@ -1233,7 +1239,32 @@ def write_vtt(cues, out_path: Path):
     out_path.write_text("\n".join(lines))
 
 
-def main():
+def guard_promoted_outputs(
+    output_dir: Path, *, overwrite_promoted: bool = False
+) -> None:
+    """Refuse to overwrite promoted site explainer artifacts unless explicitly forced."""
+    if overwrite_promoted:
+        return
+    promoted_dir = PROMOTED_STATIC.resolve()
+    promoted_targets = {
+        (promoted_dir / name).resolve() for name in PROMOTED_OUTPUTS
+    }
+    resolved_dir = output_dir.resolve()
+    candidate_targets = {
+        (resolved_dir / name).resolve() for name in PROMOTED_OUTPUTS
+    }
+    if resolved_dir == promoted_dir or (candidate_targets & promoted_targets):
+        sys.exit(
+            "Refusing to overwrite promoted site explainer artifacts in "
+            f"{PROMOTED_STATIC} ({', '.join(PROMOTED_OUTPUTS)}). "
+            "The canonical promoted film is built by the remaster pipeline "
+            "(video/remaster-20261207/render_trailer.swift and video/remaster/). "
+            "Export to video/build/legacy-export/ instead, or pass "
+            "--overwrite-promoted explicitly to replace static/mettle-explainer.mp4."
+        )
+
+
+def main(argv: list[str] | None = None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-tts", action="store_true", help="only use cached audio")
     ap.add_argument(
@@ -1248,10 +1279,24 @@ def main():
         action="store_true",
         help="stop after rendering frames (for visual review)",
     )
-    args = ap.parse_args()
+    ap.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="output directory (defaults to video/build/legacy-export)",
+    )
+    ap.add_argument(
+        "--overwrite-promoted",
+        action="store_true",
+        help="allow overwriting promoted static/mettle-explainer.* artifacts",
+    )
+    args = ap.parse_args(argv)
+
+    out_dir = args.output_dir if args.output_dir is not None else STATIC
+    guard_promoted_outputs(out_dir, overwrite_promoted=args.overwrite_promoted)
 
     scenes_dir, frames_root, clips = WORK / "scenes", WORK / "frames", WORK / "clips"
-    for d in (CACHE, scenes_dir, frames_root, clips, STATIC):
+    for d in (CACHE, scenes_dir, frames_root, clips, out_dir):
         d.mkdir(parents=True, exist_ok=True)
     for scene in SCENES:
         if scene["id"] in args.regen:
@@ -1307,9 +1352,10 @@ def main():
         t += dur
 
     print(f"== Assemble ({t:.1f}s total) ==")
+    guard_promoted_outputs(out_dir, overwrite_promoted=args.overwrite_promoted)
     concat_list = WORK / "concat.txt"
     concat_list.write_text("".join(f"file '{p}'\n" for p in clip_paths))
-    final = STATIC / "mettle-explainer.mp4"
+    final = out_dir / "mettle-explainer.mp4"
     run(
         [
             "ffmpeg",
@@ -1337,12 +1383,12 @@ def main():
             str(final),
         ]
     )
-    write_vtt(cues, STATIC / "mettle-explainer.vtt")
+    write_vtt(cues, out_dir / "mettle-explainer.vtt")
 
     # Poster: the fully revealed opening scene, straight from its last frame.
     first = frames_root / SCENES[0]["id"]
     last_frame = first / json.loads((first / "manifest.json").read_text())["last"]
-    poster = STATIC / "mettle-explainer-poster.webp"
+    poster = out_dir / "mettle-explainer-poster.webp"
     from PIL import Image
 
     Image.open(last_frame).convert("RGB").resize(
@@ -1350,7 +1396,7 @@ def main():
     ).save(poster, "WEBP", quality=84)
     size_mb = final.stat().st_size / 1e6
     print(f"DONE: {final} ({t:.1f}s, {size_mb:.1f} MB)")
-    print(f"      {STATIC / 'mettle-explainer.vtt'}")
+    print(f"      {out_dir / 'mettle-explainer.vtt'}")
     print(f"      {poster}")
 
 

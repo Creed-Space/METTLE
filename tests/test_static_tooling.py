@@ -282,3 +282,115 @@ def test_public_pages_honor_if_none_match_weak_and_strong_etags(client) -> None:
             headers={"Accept-Encoding": "gzip", "If-None-Match": '"stale-etag"'},
         )
         assert mismatched.status_code == 200
+
+
+def _make_mp4_boxes(atoms: list[bytes]) -> bytes:
+    """Build minimal valid top-level MP4 boxes for faststart scanner tests."""
+    import struct
+
+    return b"".join(struct.pack(">I4s", 8, atom) for atom in atoms)
+
+
+def test_legacy_video_builder_refuses_promoted_overwrite_without_flag() -> None:
+    """Legacy slide builder must refuse to overwrite promoted site explainer files."""
+    from video import build as legacy_build
+
+    with pytest.raises(SystemExit) as excinfo:
+        legacy_build.guard_promoted_outputs(ROOT / "static", overwrite_promoted=False)
+    message = str(excinfo.value)
+    assert "--overwrite-promoted" in message
+    assert "remaster" in message
+
+    # Default legacy-export directory and explicit --overwrite-promoted are permitted.
+    legacy_build.guard_promoted_outputs(
+        ROOT / "video/build/legacy-export", overwrite_promoted=False
+    )
+    legacy_build.guard_promoted_outputs(ROOT / "static", overwrite_promoted=True)
+
+
+def test_explainer_media_checker_enforces_faststart_streams_and_vtt_parity(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Shipped MP4 checks catch moov-after-mdat, missing audio, and VTT drift."""
+    monkeypatch.setattr(check_static_site, "STATIC", tmp_path)
+    monkeypatch.setattr(check_static_site.shutil, "which", lambda _: "/usr/bin/ffprobe")
+
+    mp4 = tmp_path / "mettle-explainer.mp4"
+    vtt = tmp_path / "mettle-explainer.vtt"
+    vtt.write_text(
+        "WEBVTT\n\n1\n00:01:55.000 --> 00:01:58.340\nMeasure your mettle.\n",
+        encoding="utf-8",
+    )
+
+    # Non-faststart + missing audio + truncated duration relative to VTT.
+    mp4.write_bytes(_make_mp4_boxes([b"ftyp", b"mdat", b"moov"]))
+    monkeypatch.setattr(
+        check_static_site,
+        "_probe_mp4",
+        lambda *_args: {
+            "streams": [{"codec_type": "video", "codec_name": "h264", "duration": "90.0"}],
+            "format": {"duration": "90.0"},
+        },
+    )
+    errors: list[str] = []
+    check_static_site._check_explainer_media(errors)
+    joined = "\n".join(errors)
+    assert "not faststart-enabled" in joined
+    assert "missing valid audio stream" in joined
+    assert "shorter than companion VTT" in joined
+
+    # Faststart + valid H.264/AAC + VTT parity passes cleanly.
+    mp4.write_bytes(_make_mp4_boxes([b"ftyp", b"moov", b"mdat"]))
+    monkeypatch.setattr(
+        check_static_site,
+        "_probe_mp4",
+        lambda *_args: {
+            "streams": [
+                {"codec_type": "video", "codec_name": "h264", "duration": "120.0"},
+                {"codec_type": "audio", "codec_name": "aac", "duration": "120.0"},
+            ],
+            "format": {"duration": "120.0"},
+        },
+    )
+    ok_errors: list[str] = []
+    check_static_site._check_explainer_media(ok_errors)
+    assert ok_errors == []
+
+
+def test_ui_smells_checker_rejects_regressions_and_skips_vendor(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """UI smell gate catches high-confidence regressions while ignoring vendor/."""
+    monkeypatch.setattr(check_static_site, "STATIC", tmp_path)
+    (tmp_path / "index.html").write_text(
+        (
+            "<!doctype html><html lang='en'><body>"
+            "<header><span class='eyebrow'>Intro</span>"
+            "<h1>Supercharge verification</h1></header>"
+            "<nav><a href='/'>\U0001f680 Home</a></nav>"
+            "<span class='animate-pulse'>SYSTEM ONLINE</span>"
+            "<div style='color:#6366f1'>Accent</div>"
+            "<footer>Built with React</footer>"
+            "</body></html>"
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "style.css").write_text(
+        ".kicker { color: #8b5cf6; }\n", encoding="utf-8"
+    )
+    vendor = tmp_path / "vendor"
+    vendor.mkdir()
+    (vendor / "thirdparty.css").write_text(".kicker { color: #6366f1; }\n", encoding="utf-8")
+
+    errors: list[str] = []
+    check_static_site._check_ui_smells(errors)
+    joined = "\n".join(errors)
+    assert "eyebrow" in joined
+    assert "animate-pulse" in joined
+    assert "SYSTEM ONLINE" in joined
+    assert "#6366f1" in joined
+    assert "decorative UI emoji" in joined
+    assert "performative hype copy" in joined
+    assert "framework/stack leakage" in joined
+    assert "style.css" in joined
+    assert "thirdparty.css" not in joined
