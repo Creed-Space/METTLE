@@ -328,7 +328,9 @@ def test_explainer_media_checker_enforces_faststart_streams_and_vtt_parity(
         check_static_site,
         "_probe_mp4",
         lambda *_args: {
-            "streams": [{"codec_type": "video", "codec_name": "h264", "duration": "90.0"}],
+            "streams": [
+                {"codec_type": "video", "codec_name": "h264", "duration": "90.0"}
+            ],
             "format": {"duration": "90.0"},
         },
     )
@@ -380,7 +382,9 @@ def test_ui_smells_checker_rejects_regressions_and_skips_vendor(
     )
     vendor = tmp_path / "vendor"
     vendor.mkdir()
-    (vendor / "thirdparty.css").write_text(".kicker { color: #6366f1; }\n", encoding="utf-8")
+    (vendor / "thirdparty.css").write_text(
+        ".kicker { color: #6366f1; }\n", encoding="utf-8"
+    )
 
     errors: list[str] = []
     check_static_site._check_ui_smells(errors)

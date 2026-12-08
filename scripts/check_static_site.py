@@ -198,9 +198,7 @@ _VALID_VIDEO_CODECS = {"h264", "av1", "vp9"}
 _VALID_AUDIO_CODECS = {"aac", "opus"}
 _MAX_AV_DRIFT_SECONDS = 3.5
 _MAX_VTT_TAIL_GAP_SECONDS = 15.0
-_VTT_CUE_END = re.compile(
-    r"-->\s*(?:(?P<h>\d+):)?(?P<m>\d{2}):(?P<s>\d{2}[.,]\d{3})"
-)
+_VTT_CUE_END = re.compile(r"-->\s*(?:(?P<h>\d+):)?(?P<m>\d{2}):(?P<s>\d{2}[.,]\d{3})")
 
 _SMELL_SKIP_DIRS = {"vendor", "node_modules", "_backups", "archive"}
 _VOID_TAGS = {
@@ -364,14 +362,10 @@ def _check_explainer_media(errors: list[str]) -> None:
             errors.append(f"{rel}: unexpected ffprobe stream payload")
             continue
         video_streams = [
-            s
-            for s in streams
-            if isinstance(s, dict) and s.get("codec_type") == "video"
+            s for s in streams if isinstance(s, dict) and s.get("codec_type") == "video"
         ]
         audio_streams = [
-            s
-            for s in streams
-            if isinstance(s, dict) and s.get("codec_type") == "audio"
+            s for s in streams if isinstance(s, dict) and s.get("codec_type") == "audio"
         ]
         if not any(
             str(s.get("codec_name", "")).lower() in _VALID_VIDEO_CODECS

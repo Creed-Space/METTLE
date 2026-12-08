@@ -1246,13 +1246,9 @@ def guard_promoted_outputs(
     if overwrite_promoted:
         return
     promoted_dir = PROMOTED_STATIC.resolve()
-    promoted_targets = {
-        (promoted_dir / name).resolve() for name in PROMOTED_OUTPUTS
-    }
+    promoted_targets = {(promoted_dir / name).resolve() for name in PROMOTED_OUTPUTS}
     resolved_dir = output_dir.resolve()
-    candidate_targets = {
-        (resolved_dir / name).resolve() for name in PROMOTED_OUTPUTS
-    }
+    candidate_targets = {(resolved_dir / name).resolve() for name in PROMOTED_OUTPUTS}
     if resolved_dir == promoted_dir or (candidate_targets & promoted_targets):
         sys.exit(
             "Refusing to overwrite promoted site explainer artifacts in "
