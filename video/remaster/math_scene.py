@@ -27,12 +27,12 @@ class FreshChallenge(Scene):
         ink = "#f3f0e5"
         teal = "#1cd6ba"
         brass = "#b89a6a"
-        label = Text(
-            "QUICK API  /  FULL DIFFICULTY", font="Helvetica", font_size=23, color=teal
-        ).move_to(UP * 2.35 + LEFT * 1.65)
         title = Text(
-            "A fresh arithmetic challenge", font="Helvetica", font_size=40, color=ink
-        ).move_to(UP * 1.6)
+            "Quick API: a fresh arithmetic challenge",
+            font="Helvetica",
+            font_size=40,
+            color=ink,
+        ).move_to(UP * 1.85)
         panel = RoundedRectangle(
             width=10.7,
             height=2.35,
@@ -58,9 +58,7 @@ class FreshChallenge(Scene):
         note = Text(
             "A half-second response window", font="Helvetica", font_size=25, color=ink
         ).move_to(DOWN * 2.25)
-        self.play(
-            FadeIn(label, shift=UP * 0.08), FadeIn(title, shift=UP * 0.1), run_time=1
-        )
+        self.play(FadeIn(title, shift=UP * 0.1), run_time=1)
         self.play(Create(panel), FadeIn(expression, shift=UP * 0.12), run_time=1.2)
         self.wait(2)
         self.play(FadeIn(result, shift=UP * 0.08), run_time=0.7)
@@ -76,10 +74,10 @@ class FreshChallenge(Scene):
             FadeOut(pulse),
             run_time=0.7,
         )
-        a = Text("GENERATED INPUT", font="Helvetica", font_size=26, color=ink).move_to(
+        a = Text("Generated input", font="Helvetica", font_size=26, color=ink).move_to(
             LEFT * 3.15
         )
-        b = Text("EXACT RESPONSE", font="Helvetica", font_size=26, color=ink).move_to(
+        b = Text("Exact response", font="Helvetica", font_size=26, color=ink).move_to(
             RIGHT * 3.15
         )
         connector = Line(LEFT * 1.7, RIGHT * 1.7, color=teal, stroke_width=2)
@@ -99,6 +97,5 @@ class FreshChallenge(Scene):
             FadeOut(connector),
             FadeOut(panel),
             FadeOut(title),
-            FadeOut(label),
             run_time=0.7,
         )

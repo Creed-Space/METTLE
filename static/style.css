@@ -172,12 +172,11 @@ html.js-reveal .scroll-reveal.visible, .scroll-reveal.visible {
 
 /* Compact typographic lists & spec tables */
 .cell-label {
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
+    font-family: var(--font-display);
+    font-size: 0.9375rem;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--ink-subtle);
+    letter-spacing: -0.01em;
+    color: var(--ink);
 }
 .cell-label--accent { color: var(--accent-bright); }
 
@@ -687,7 +686,7 @@ html.js-reveal .scroll-reveal.visible, .scroll-reveal.visible {
 }
 .suite-slot[data-suite-category="self-report"] .suite-num { color: #fcd34d; }
 .suite-slot[data-suite-category="supplemental"] .suite-num { color: #cbd5e1; }
-.suite-question { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent-bright); }
+.suite-question { font-size: 0.8125rem; font-weight: 600; color: var(--accent-bright); }
 .suite-slot[data-suite-category="self-report"] .suite-question { color: #fcd34d; }
 .suite-slot[data-suite-category="supplemental"] .suite-question { color: #cbd5e1; }
 .suite-cell h3 { font-size: 1.125rem; font-weight: 700; }
@@ -726,9 +725,10 @@ html.js-reveal .scroll-reveal.visible, .scroll-reveal.visible {
     margin-bottom: 0.875rem;
     padding-bottom: 0.625rem;
     border-bottom: 1px solid var(--border);
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    color: var(--ink-subtle);
+    font-family: var(--font-sans);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--ink-muted);
 }
 .curve-legend { display: flex; gap: 1rem; }
 .curve-legend span { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--ink-muted); }
@@ -1000,13 +1000,12 @@ html.js-reveal .scroll-reveal.visible .curve-path-lat {
     padding-bottom: 0.65rem;
     margin-bottom: 0.75rem;
     border-bottom: 1px solid var(--border);
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
+    font-family: var(--font-display);
+    font-size: 0.875rem;
+    font-weight: 600;
     color: var(--accent-bright);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
 }
-.badge-header-meta { color: var(--ink-subtle); text-transform: none; letter-spacing: 0; }
+.badge-header-meta { font-family: var(--font-mono); font-size: 0.75rem; font-weight: 500; color: var(--ink-subtle); }
 .badge { display: block; padding: 0.875rem 1rem; background: var(--surface-2); color: var(--accent-bright); border: 1px solid var(--border-strong); border-radius: var(--r-md); font: 600 0.75rem/1.5 var(--font-mono); overflow-wrap: anywhere; text-align: left; }
 .badge-actions { margin-top: 0.875rem; display: flex; justify-content: flex-end; }
 .btn-copy-badge { padding: 0.5rem 1.25rem; font-size: 0.875rem; }
@@ -1061,7 +1060,6 @@ html.js-reveal .scroll-reveal.visible .curve-path-lat {
     color: var(--ink);
 }
 .about-next-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-.about-next-num { font-family: var(--font-mono); font-size: 0.75rem; color: var(--accent-bright); }
 .about-next-arrow { font-family: var(--font-mono); color: var(--ink-subtle); transition: transform 0.18s var(--ease), color 0.18s ease; }
 .hairline-cell:hover .about-next-arrow { transform: translateX(3px); color: var(--accent-bright); }
 .about-next-title { font-family: var(--font-display); font-size: 1rem; font-weight: 700; color: var(--ink); }

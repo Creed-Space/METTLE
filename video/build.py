@@ -135,11 +135,11 @@ SCENES = [
             <div class="acro-col"><b class="lit" data-cue="w:Logic">L</b><span class="rv" data-cue="w:Logic">Logic</span></div>
             <div class="acro-col"><b class="lit" data-cue="w:Examination">E</b><span class="rv" data-cue="w:Examination">Examination</span></div>
           </div>
-          <div class="tag rv" data-cue="s1">EXPERIMENTAL PROTOCOL</div>
+          <div class="tag rv" data-cue="s1">Experimental protocol</div>
           <div class="pipeline">
-            <div class="pipe-node rv" data-cue="w:versioned"><i>POLICY</i>versioned, named</div>
+            <div class="pipe-node rv" data-cue="w:versioned"><i>Policy</i>versioned, named</div>
             <div class="pipe-link grow" data-cue="w:server"></div>
-            <div class="pipe-node rv" data-cue="w:server"><i>SERVER RECORDS</i>
+            <div class="pipe-node rv" data-cue="w:server"><i>Server records</i>
               <span class="chips"><em class="rv" data-cue="w:answers">answers</em><em class="rv" data-cue="w:timing">timing</em><em class="rv" data-cue="w:scores">scores</em></span>
             </div>
           </div>
@@ -163,30 +163,30 @@ SCENES = [
         <div class="stack wide">
           <div class="ch-grid">
             <div class="ch-card ch-main rv" data-cue="s0">
-              <div class="ch-head"><span>SPEED MATH &middot; FULL DIFFICULTY</span><span class="limit">limit 500 ms</span></div>
+              <div class="ch-head"><span>Speed math &middot; Full difficulty</span><span class="limit">limit 500 ms</span></div>
               <div class="ch-prompt">Calculate:<br><span class="big">48213907 &times; 71305118</span></div>
               <div class="timer"><div class="timer-fill drain" data-cue="w:half"></div></div>
               <div class="ch-foot rv" data-cue="w:half@+0.6">Expected answer stays on the server</div>
             </div>
             <div class="ch-side">
               <div class="ch-card rv" data-cue="w:token">
-                <div class="ch-head"><span>TOKEN SEQUENCE</span><span class="limit">limit 400 ms</span></div>
+                <div class="ch-head"><span>Token sequence</span><span class="limit">limit 400 ms</span></div>
                 <div class="ch-mono seq"><span>Kc41e07-52718304,</span> <span>Kc41e07-52764151,</span> <span>Kc41e07-52809998,</span> <span>Kc41e07-52855845,</span> <b>Kc41e07-___</b></div>
               </div>
               <div class="ch-card rv" data-cue="w:formatting">
-                <div class="ch-head"><span>INSTRUCTION FOLLOWING</span><span class="limit">limit 600 ms</span></div>
+                <div class="ch-head"><span>Instruction following</span><span class="limit">limit 600 ms</span></div>
                 <div class="ch-mono">Start your response with the exact token <b>'m7c2e90b41a'</b>. Then answer: What is the capital of France?</div>
               </div>
             </div>
           </div>
           <div class="also rv" data-cue="s2">
-            <span class="also-k">ALSO RECORDED</span>
+            <span class="also-k">Also recorded</span>
             <em class="rv" data-cue="w:consistent">consistency</em>
             <em class="rv" data-cue="w:itself">self-report</em>
             <em class="rv" data-cue="w:feedback">change after feedback</em>
           </div>
           <div class="producers rv" data-cue="s3">
-            <span class="also-k">MAY ALL PRODUCE THESE PATTERNS</span>
+            <span class="also-k">May all produce these patterns</span>
             <em class="rv" data-cue="w:Humans">humans</em>
             <em class="rv" data-cue="w:models">AI models</em>
             <em class="rv" data-cue="w:relays">answer relays</em>
@@ -221,7 +221,7 @@ SCENES = [
             <div class="suite rv" style="--d:.56s"><i>09</i>Intent &amp; Provenance</div>
             <div class="suite rv" style="--d:.63s"><i>10</i>Novel Reasoning</div>
             <div class="suite rv" style="--d:.70s"><i>11</i>Governance <span class="nowrap">Self-Report</span></div>
-            <div class="suite-hl" data-cue="s3"><div class="suite rv" data-cue="w:twelve" style="--d:.77s"><i>12</i>LLM-Dynamic Verification<div class="optin rv" data-cue="w:Anthropic">OPT-IN<br>sent to Anthropic</div></div></div>
+            <div class="suite-hl" data-cue="s3"><div class="suite rv" data-cue="w:twelve" style="--d:.77s"><i>12</i>LLM-Dynamic Verification<div class="optin rv" data-cue="w:Anthropic">Opt-in<br>sent to Anthropic</div></div></div>
           </div>
           <div class="flow">
             <div class="flow-step rv" data-cue="w:selected"><b>1</b><div>Generated or selected<span>for each session</span></div></div>
@@ -251,7 +251,7 @@ SCENES = [
           </div>
           <div class="measured rv" data-cue="s4">Measured: <b>challenge answers</b> + <b>self-report</b></div>
           <div class="cannot rv" data-cue="s5">
-            <span class="also-k">A PASS CANNOT ESTABLISH</span>
+            <span class="also-k">A pass cannot establish</span>
             <em class="rv struck" data-cue="w:freedom">freedom</em>
             <em class="rv struck" data-cue="w:agency">agency</em>
             <em class="rv struck" data-cue="w:genuineness">genuineness</em>
@@ -276,7 +276,7 @@ SCENES = [
         "html": """
         <div class="stack wide two-col">
           <div class="col">
-            <div class="col-k rv" data-cue="s0">WHAT IS SCORED</div>
+            <div class="col-k rv" data-cue="s0">What is scored</div>
             <div class="panel rv" data-cue="s0" style="--d:.15s">
               <b>Self-reported answers</b>
               <span>to scenarios about the respondent's own rules and oversight</span>
@@ -288,7 +288,7 @@ SCENES = [
             </div>
           </div>
           <div class="col">
-            <div class="col-k rv" data-cue="s2">NOT CHECKED OR CERTIFIED</div>
+            <div class="col-k rv" data-cue="s2">Not checked or certified</div>
             <ul class="nots">
               <li class="rv" data-cue="w:operates">Who operates the respondent</li>
               <li class="rv" data-cue="w:constitution">A constitution</li>
@@ -317,13 +317,13 @@ SCENES = [
         "html": """
         <div class="stack wide">
           <div class="diagram">
-            <div class="node rv" data-cue="s0"><i>RESPONDENT</i><b>Client</b></div>
+            <div class="node rv" data-cue="s0"><i>Respondent</i><b>Client</b></div>
             <div class="lanes">
               <div class="lane rv" data-cue="w:Rounds"><span>round 1 &rarr;</span><div class="lane-line grow"></div></div>
               <div class="lane lane-back rv" data-cue="w:Rounds@+0.7"><div class="lane-line grow"></div><span>&larr; round 2 released</span></div>
               <div class="token rv" data-cue="w:bearer">bearer token &middot; replay-guarded</div>
             </div>
-            <div class="node node-server rv" data-cue="s0" style="--d:.15s"><i>METTLE SERVER</i><b>Authority</b>
+            <div class="node node-server rv" data-cue="s0" style="--d:.15s"><i>METTLE server</i><b>Authority</b>
               <div class="srv-items">
                 <em class="rv" data-cue="w:vary">varies challenges</em>
                 <em class="rv" data-cue="w:Expected">holds expected answers</em>
@@ -332,7 +332,7 @@ SCENES = [
             </div>
           </div>
           <div class="limits rv" data-cue="s5">
-            <span class="also-k">STILL POSSIBLE</span>
+            <span class="also-k">Still possible</span>
             <em class="rv" data-cue="w:relayed">relayed answers</em>
             <em class="rv" data-cue="w:knowledge">source-aware solvers</em>
             <em class="rv" data-cue="w:assisted">model-assisted humans</em>
@@ -401,7 +401,7 @@ SCENES = [
             <div class="use rv" data-cue="s3"><span class="ok"></span><b>Risk signals</b><span>one input to a wider assessment</span></div>
           </div>
           <div class="never rv" data-cue="s4">
-            <span class="also-k">NEVER FROM METTLE ALONE</span>
+            <span class="also-k">Never from METTLE alone</span>
             <em class="rv" data-cue="w:identity">identity</em>
             <em class="rv" data-cue="w:authorization">authorization</em>
             <em class="rv" data-cue="w:trading">trading</em>
@@ -438,7 +438,7 @@ SCENES = [
             </div>
           </div>
           <div class="close-right rv" data-cue="s3">
-            <div class="col-k">BEFORE YOU RELY ON ONE</div>
+            <div class="col-k">Before you rely on one</div>
             <ol class="checks">
               <li class="rv" data-cue="w:assurance">Read the assurance boundary</li>
               <li class="rv" data-cue="w:status">Check its current status</li>
@@ -494,12 +494,9 @@ body::before {
 
 /* ---- chrome ---- */
 .chapter {
-  position: absolute; top: 64px; left: 120px; display: flex; gap: 22px; align-items: baseline;
-  font-family: 'JetBrains Mono', monospace; font-size: 24px; letter-spacing: 0.3em; color: var(--teal);
-  text-transform: uppercase;
+  position: absolute; top: 64px; left: 120px; display: flex; gap: 16px; align-items: baseline;
+  font-family: 'Inter', sans-serif; font-weight: 500; font-size: 24px; letter-spacing: 0.01em; color: var(--teal);
 }
-.chapter .n { color: var(--ink); letter-spacing: 0.12em; }
-.chapter .n small { color: var(--faint); font-size: 24px; }
 .rail { position: absolute; top: 74px; right: 120px; display: flex; gap: 8px; }
 .rail i { width: 38px; height: 5px; border-radius: 3px; background: rgba(230,242,240,0.12); }
 .rail i.done { background: rgba(20,184,166,0.45); }
@@ -507,7 +504,7 @@ body::before {
 .brandline {
   position: absolute; bottom: 50px; left: 0; right: 0; display: flex; justify-content: center;
   font-family: 'IBM Plex Sans', sans-serif; font-weight: 600; font-size: 22px;
-  letter-spacing: 0.24em; color: var(--faint);
+  letter-spacing: 0.04em; color: var(--faint);
 }
 
 /* ---- motion primitives (all finite; start at --cue + --d) ---- */
@@ -553,7 +550,7 @@ h2 { font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 72px
 .sub b { color: var(--ink); font-weight: 600; }
 .sub-tight { margin-top: 14px; color: var(--subtle); }
 .rule { width: 220px; height: 4px; background: var(--teal); margin: 52px auto 0; border-radius: 2px; }
-.also-k { font-family: 'JetBrains Mono', monospace; font-size: 22px; letter-spacing: 0.3em; color: var(--subtle); margin-right: 14px; }
+.also-k { font-family: 'Inter', sans-serif; font-weight: 600; font-size: 24px; letter-spacing: 0.01em; color: var(--subtle); margin-right: 14px; }
 em { font-style: normal; }
 
 /* 01 hook */
@@ -577,14 +574,18 @@ h1.mega span { display: inline-block; }
 .acro-col { display: flex; flex-direction: column; align-items: center; }
 .acro-col b { font-family: 'IBM Plex Sans', sans-serif; font-weight: 600; font-size: 168px; line-height: 1; color: var(--ink); }
 .acro-col span { margin-top: 18px; font-size: 30px; color: var(--muted); font-weight: 500; }
-.tag { display: inline-block; margin-top: 54px; font-family: 'JetBrains Mono', monospace; font-size: 24px; letter-spacing: 0.36em;
+.tag { display: inline-block; margin-top: 54px; font-family: 'Inter', sans-serif; font-weight: 500; font-size: 26px; letter-spacing: 0.02em;
   color: var(--teal); border: 1px solid rgba(20,184,166,0.45); border-radius: 999px; padding: 12px 30px; }
 .pipeline { display: flex; align-items: center; justify-content: center; margin-top: 46px; }
 .pipe-node { border: 1px solid var(--line); background: var(--card); border-radius: 16px; padding: 24px 36px;
   font-family: 'Space Grotesk', sans-serif; font-size: 36px; font-weight: 600; text-align: left; }
-.pipe-node i, .node i, .col-k, .ch-head, .cred-head {
+.pipe-node i, .node i, .col-k, .ch-head {
+  display: block; font-style: normal; font-family: 'Inter', sans-serif; font-weight: 600;
+  font-size: 23px; letter-spacing: 0.01em; color: var(--teal); margin-bottom: 10px;
+}
+.cred-head {
   display: block; font-style: normal; font-family: 'JetBrains Mono', monospace; font-weight: 400;
-  font-size: 21px; letter-spacing: 0.26em; color: var(--teal); margin-bottom: 10px;
+  font-size: 21px; letter-spacing: 0.04em; color: var(--teal); margin-bottom: 10px;
 }
 .pipe-link { width: 120px; height: 3px; background: var(--teal); }
 .chips { display: flex; gap: 14px; }
@@ -617,7 +618,7 @@ h1.mega span { display: inline-block; }
 .suite-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; width: 1140px; flex: none; }
 .suite { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 24px 26px;
   font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 29px; line-height: 1.2; min-height: 150px; }
-.suite i { display: block; font-style: normal; font-family: 'JetBrains Mono', monospace; font-size: 21px; color: var(--teal); margin-bottom: 12px; letter-spacing: 0.2em; }
+.suite i { display: block; font-style: normal; font-family: 'JetBrains Mono', monospace; font-size: 21px; color: var(--teal); margin-bottom: 12px; letter-spacing: 0.04em; }
 .suite-hl { position: relative; }
 .suite-hl > .suite { height: 100%; border-style: dashed; }
 .suite-hl::after { content: ''; position: absolute; inset: -7px; border: 2px solid var(--teal); border-radius: 19px;
@@ -649,7 +650,7 @@ h1.mega span { display: inline-block; }
 .panel { position: relative; border: 1px solid var(--line); background: var(--card); border-radius: 18px; padding: 34px 40px; margin-bottom: 30px; }
 .panel b { display: block; font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 46px; margin-bottom: 12px; }
 .panel span { font-size: 30px; color: var(--muted); line-height: 1.4; }
-.badge { position: absolute; top: 30px; right: 34px; font-family: 'JetBrains Mono', monospace; font-size: 24px; letter-spacing: 0.2em;
+.badge { position: absolute; top: 30px; right: 34px; font-family: 'JetBrains Mono', monospace; font-size: 24px; letter-spacing: 0.08em;
   color: var(--warm); border: 2px solid var(--warm); border-radius: 8px; padding: 8px 16px; background: var(--warm-bg); }
 ul.nots { list-style: none; }
 ul.nots li { font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 44px; padding: 20px 0 20px 72px; position: relative;
@@ -744,10 +745,10 @@ SCENE_TEMPLATE = """<!DOCTYPE html>
 {css}
 {cues}</style></head>
 <body>
-<div class="chapter"><span class="n">{num:02d}<small> / {total:02d}</small></span><span>{chapter}</span></div>
+<div class="chapter"><span>{chapter}</span></div>
 <div class="rail">{rail}</div>
 {body}
-<div class="brandline">METTLE &nbsp;&middot;&nbsp; BEHAVIORAL SCREENING &nbsp;&middot;&nbsp; METTLE.SH</div>
+<div class="brandline">METTLE &nbsp;&middot;&nbsp; Behavioral screening &nbsp;&middot;&nbsp; mettle.sh</div>
 </body></html>
 """
 
@@ -969,8 +970,6 @@ def scene_html(scene, num: int, tokens, times) -> str:
         fonts=FONT_CSS,
         css=SCENE_CSS,
         cues=cues,
-        num=num,
-        total=total,
         chapter=scene["chapter"],
         rail=rail,
         body=scene["html"],

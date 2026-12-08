@@ -31,11 +31,10 @@
 .toc-list { display: flex; flex-direction: column; gap: 1rem; }
 .toc-group { display: flex; flex-direction: column; gap: 2px; }
 .toc-group-label {
-    font-family: var(--font-mono);
+    font-family: var(--font-sans);
     font-size: 0.75rem;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.03em;
     color: var(--ink-subtle);
     padding: 0 0.75rem 0.25rem;
 }
@@ -189,7 +188,7 @@
 }
 .docs-content-new th, .docs-content-new td { padding: 0.75rem 1rem; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
 .docs-content-new tbody tr:last-child td { border-bottom: none; }
-.docs-content-new th { background: var(--surface-2); font: 600 0.75rem/1.4 var(--font-mono); text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink); }
+.docs-content-new th { background: var(--surface-2); font: 600 0.75rem/1.4 var(--font-sans); text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink); }
 .docs-content-new td { font-size: 0.875rem; color: var(--ink-muted); line-height: 1.55; font-variant-numeric: tabular-nums; }
 .docs-content-new tbody tr:nth-child(even) { background: rgba(255, 255, 255, 0.015); }
 .docs-content-new tbody tr:hover { background: rgba(45, 212, 191, 0.04); }

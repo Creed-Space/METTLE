@@ -72,7 +72,7 @@
     <!-- Typography: Space Grotesk (display) + Inter (body) + JetBrains Mono -->
     <link rel="stylesheet" href="/static/fonts.css?v=f7735764d5ad">
     <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css?v=06675447921e">
-    <link rel="stylesheet" href="/static/style.css?v=5e89c4bfe21f">
+    <link rel="stylesheet" href="/static/style.css?v=12d7aaa58f1c">
 </head>
 <body>
     <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -213,9 +213,9 @@
                     <div class="form-group">
                         <div class="answer-label-row">
                             <label for="answer-input">Your Answer</label>
-                            <span class="answer-kbd-hint" aria-hidden="true">Press <kbd>Enter</kbd> to submit</span>
+                            <span class="answer-kbd-hint" aria-hidden="true"><kbd>Enter</kbd> to submit</span>
                         </div>
-                        <input type="text" id="answer-input" placeholder="Type your answer, then press Enter" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="challenge-prompt time-limit">
+                        <input type="text" id="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="challenge-prompt time-limit">
                     </div>
 
                     <button id="submit-btn" type="button" class="btn btn-primary btn-block">Submit Answer</button>
@@ -251,7 +251,7 @@
 
                     <div id="badge-container" class="badge-container hidden">
                         <div class="badge-header">
-                            <span>Signed Badge Artifact</span>
+                            <span>Signed Badge</span>
                             <span class="badge-header-meta">HS256 JWT &middot; Issuer-checked</span>
                         </div>
                         <p class="badge-label">Your signed badge. It states that this session passed, at what tier, and repeats any Entity ID you entered, unverified. It carries its own expiry time. Keep it out of URLs and logs. A service that relies on it should check it with the METTLE server.</p>

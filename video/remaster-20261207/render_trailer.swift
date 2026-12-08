@@ -411,17 +411,15 @@ func drawAccentRule(_ ctx: CGContext, x: Double, y: Double, width: Double, progr
     ctx.restoreGState()
 }
 
-func drawSceneHeader(_ ctx: CGContext, assets: Assets, eyebrow: String, line1: String, line2: String? = nil,
+func drawSceneHeader(_ ctx: CGContext, assets: Assets, line1: String, line2: String? = nil,
                      line2Accent: Bool = true, x: Double = 110, y: Double = 104, size: CGFloat = 62,
                      enter: Double = 1.0) {
     let dy = (1.0 - enter) * 24.0
-    let fEye = assets.ctFont(assets.monoMed, size: 16)
     let fH2  = assets.ctFont(assets.displayBold, size: size)
 
-    drawText(ctx, eyebrow, x: x, y: y + dy, font: fEye, color: C_TEAL.withAlpha(0.90), tracking: 3.2)
-    drawText(ctx, line1, x: x, y: y + 30 + dy, font: fH2, color: C_TEXT, tracking: -1.6)
+    drawText(ctx, line1, x: x, y: y + 10 + dy, font: fH2, color: C_TEXT, tracking: -1.6)
     if let l2 = line2 {
-        drawText(ctx, l2, x: x, y: y + 30 + Double(size) * 1.12 + dy, font: fH2,
+        drawText(ctx, l2, x: x, y: y + 10 + Double(size) * 1.12 + dy, font: fH2,
                  color: line2Accent ? C_TEAL : C_TEXT, tracking: -1.6)
     }
 }
@@ -758,11 +756,11 @@ struct ChapterInfo {
 }
 
 let CHAPTERS: [ChapterInfo] = [
-    ChapterInfo(id: "01-reverse",     label: "01 · THE REVERSE QUESTION",  start: 0.00,  end: 20.40),
-    ChapterInfo(id: "02-challenges",  label: "02 · CHALLENGES & SUITES",   start: 20.40, end: 48.10),
-    ChapterInfo(id: "03-credentials", label: "03 · SIGNED CREDENTIALS",    start: 48.10, end: 71.20),
-    ChapterInfo(id: "04-boundaries",  label: "04 · HONEST BOUNDARIES",     start: 71.20, end: 99.10),
-    ChapterInfo(id: "05-explore",     label: "05 · EXPLORE METTLE",        start: 99.10, end: TOTAL_DURATION),
+    ChapterInfo(id: "01-reverse",     label: "The reverse question",   start: 0.00,  end: 20.40),
+    ChapterInfo(id: "02-challenges",  label: "Challenges and suites",  start: 20.40, end: 48.10),
+    ChapterInfo(id: "03-credentials", label: "Signed credentials",     start: 48.10, end: 71.20),
+    ChapterInfo(id: "04-boundaries",  label: "Honest boundaries",      start: 71.20, end: 99.10),
+    ChapterInfo(id: "05-explore",     label: "Explore METTLE",         start: 99.10, end: TOTAL_DURATION),
 ]
 
 func drawGlobalChrome(_ ctx: CGContext, t: Double, assets: Assets) {
@@ -776,12 +774,12 @@ func drawGlobalChrome(_ ctx: CGContext, t: Double, assets: Assets) {
         drawImageTopLeft(ctx, mark, rect: CGRect(x: 78, y: 44, width: 38, height: 38), alpha: 0.94)
     }
     let fBrand = assets.ctFont(assets.displayMed, size: 19)
-    let fSub   = assets.ctFont(assets.monoReg, size: 13.5)
-    drawText(ctx, "METTLE", x: 128, y: 52, font: fBrand, color: C_TEXT.withAlpha(0.94), tracking: 2.6)
-    drawText(ctx, "/  INVERSE TURING PROTOCOL", x: 226, y: 55, font: fSub, color: C_MUTED.withAlpha(0.76), tracking: 1.8)
+    let fSub   = assets.ctFont(assets.bodyMed, size: 15)
+    drawText(ctx, "METTLE", x: 128, y: 52, font: fBrand, color: C_TEXT.withAlpha(0.94), tracking: 2.0)
+    drawText(ctx, "Inverse Turing protocol", x: 226, y: 54, font: assets.ctFont(assets.bodyReg, size: 15), color: C_MUTED.withAlpha(0.76))
 
     if let ch = CHAPTERS.first(where: { t >= $0.start && t < $0.end }) ?? CHAPTERS.last {
-        drawText(ctx, ch.label, x: Double(W) - 80, y: 55, font: fSub, color: C_TEAL.withAlpha(0.76), tracking: 2.0, align: 2)
+        drawText(ctx, ch.label, x: Double(W) - 80, y: 54, font: fSub, color: C_TEAL.withAlpha(0.84), align: 2)
     }
 
     // Razor-thin bottom timeline progress bar
@@ -833,7 +831,7 @@ func drawScene01ReverseQuestion(_ ctx: CGContext, t: Double, assets: Assets) {
             ctx.strokePath()
         }
         drawText(ctx, "I am human", x: 218, y: cbRect.minY + 36, font: assets.ctFont(assets.displayMed, size: 30), color: C_TEXT.withAlpha(0.82))
-        drawText(ctx, "CONVENTIONAL CAPTCHA · DECADES OLD", x: 218, y: cbRect.minY + 76, font: assets.ctFont(assets.monoReg, size: 13.5), color: C_SUBTLE, tracking: 1.5)
+        drawText(ctx, "Conventional CAPTCHA", x: 218, y: cbRect.minY + 76, font: assets.ctFont(assets.bodyReg, size: 16), color: C_SUBTLE)
         ctx.restoreGState()
     }
 
@@ -849,36 +847,33 @@ func drawScene01ReverseQuestion(_ ctx: CGContext, t: Double, assets: Assets) {
     let heroIn = ramp(t, 4.55, 0.9)
     if heroIn > 0.01 {
         let dy = (1.0 - heroIn) * 28.0
-        let fEye  = assets.ctFont(assets.monoMed, size: 17)
         let fH1   = assets.ctFont(assets.displayBold, size: 92)
         let fLead = assets.ctFont(assets.bodyReg, size: 26)
-        let fPill = assets.ctFont(assets.monoMed, size: 15.5)
+        let fPill = assets.ctFont(assets.bodyMed, size: 17)
 
-        drawText(ctx, "AN EXPERIMENTAL REVERSE CAPTCHA", x: 110, y: 204 + dy, font: fEye,
-                 color: C_TEAL.withAlpha(0.92 * heroIn), tracking: 3.6)
-        drawText(ctx, "Measure your", x: 110, y: 252 + dy, font: fH1, color: C_TEXT.withAlpha(heroIn), tracking: -2.6)
-        drawText(ctx, "mettle.", x: 110, y: 350 + dy, font: fH1, color: C_TEAL.withAlpha(heroIn), tracking: -2.6)
+        drawText(ctx, "Measure your", x: 110, y: 224 + dy, font: fH1, color: C_TEXT.withAlpha(heroIn), tracking: -2.6)
+        drawText(ctx, "mettle.", x: 110, y: 322 + dy, font: fH1, color: C_TEAL.withAlpha(heroIn), tracking: -2.6)
 
-        drawAccentRule(ctx, x: 110, y: 474, width: 120, progress: ramp(t, 5.2, 0.8))
+        drawAccentRule(ctx, x: 110, y: 448, width: 120, progress: ramp(t, 5.2, 0.8))
 
         let leadIn = ramp(t, 5.5, 0.9)
         if leadIn > 0.01 {
             drawWrappedText(ctx, "Machine Evaluation Through Turing-inverse Logic Examination: tasks built for machine capabilities, scored in a bounded session.",
-                            x: 110, y: 504 + (1.0 - leadIn) * 16.0, width: 780,
+                            x: 110, y: 480 + (1.0 - leadIn) * 16.0, width: 780,
                             font: fLead, color: C_MUTED.withAlpha(leadIn), lineHeight: 38)
         }
 
         // Three kinetic pillars synced to spoken policy / tasks / session record
         let pillars: [(Double, String, RGBA)] = [
-            (11.4, "NAMED VERSIONED POLICY", C_TEAL),
-            (13.8, "MACHINE CAPABILITIES",   C_GOLD),
-            (16.4, "ONE SESSION RECORD",     C_SKY),
+            (11.4, "Named versioned policy", C_TEAL),
+            (13.8, "Machine capabilities",   C_GOLD),
+            (16.4, "One session record",     C_SKY),
         ]
         var px = 110.0
         for (start, label, col) in pillars {
             let pIn = ramp(t, start, 0.65)
             if pIn > 0.01 {
-                let w = drawPill(ctx, text: label, x: px, y: 642 + (1.0 - pIn) * 14.0, font: fPill,
+                let w = drawPill(ctx, text: label, x: px, y: 632 + (1.0 - pIn) * 14.0, font: fPill,
                                  color: col, bg: col.withAlpha(0.10), border: col.withAlpha(0.42),
                                  padX: 18, padY: 10, alpha: pIn)
                 px += w + 16
@@ -887,11 +882,11 @@ func drawScene01ReverseQuestion(_ ctx: CGContext, t: Double, assets: Assets) {
 
         let qIn = ramp(t, 12.2, 0.85)
         if qIn > 0.01 {
-            let qRect = CGRect(x: 110, y: 726 + (1.0 - qIn) * 18.0, width: 820, height: 106)
+            let qRect = CGRect(x: 110, y: 720 + (1.0 - qIn) * 18.0, width: 820, height: 106)
             drawGlassCard(ctx, rect: qRect, radius: 16, alpha: qIn, accentBorder: C_TEAL.withAlpha(0.32))
             ctx.saveGState()
             ctx.setAlpha(CGFloat(qIn))
-            drawText(ctx, "SESSION MEASUREMENT", x: 140, y: qRect.minY + 22, font: assets.ctFont(assets.monoMed, size: 13), color: C_TEAL, tracking: 2.2)
+            drawText(ctx, "Session measurement", x: 140, y: qRect.minY + 20, font: assets.ctFont(assets.bodySemi, size: 16), color: C_TEAL)
             drawText(ctx, "Observed answers, server timing, and scores under an explicit policy.", x: 140, y: qRect.minY + 50, font: assets.ctFont(assets.bodyMed, size: 22), color: C_TEXT)
             ctx.restoreGState()
         }
@@ -911,7 +906,7 @@ func drawScene02AQuickAPI(_ ctx: CGContext, t: Double, assets: Assets) {
     ctx.saveGState()
     ctx.setAlpha(CGFloat(a))
 
-    drawSceneHeader(ctx, assets: assets, eyebrow: "02  /  QUICK API SCREENING",
+    drawSceneHeader(ctx, assets: assets,
                     line1: "Fresh tasks.", line2: "Sub-second precision.", enter: ramp(t, 20.6, 0.75))
 
     let c1In = ramp(t, 21.0, 0.7)
@@ -920,10 +915,10 @@ func drawScene02AQuickAPI(_ ctx: CGContext, t: Double, assets: Assets) {
     if c1In > 0.01 {
         ctx.saveGState()
         ctx.setAlpha(CGFloat(c1In))
-        drawText(ctx, "QUICK API · SPEED MATH", x: c1Rect.minX + 30, y: c1Rect.minY + 26,
-                 font: assets.ctFont(assets.monoMed, size: 14), color: C_TEAL, tracking: 2.0)
-        drawText(ctx, "LIMIT: 500 ms", x: c1Rect.maxX - 30, y: c1Rect.minY + 26,
-                 font: assets.ctFont(assets.monoMed, size: 14), color: C_GOLD, tracking: 1.5, align: 2)
+        drawText(ctx, "Quick API · Speed math", x: c1Rect.minX + 30, y: c1Rect.minY + 24,
+                 font: assets.ctFont(assets.bodySemi, size: 17), color: C_TEAL)
+        drawText(ctx, "Limit 500 ms", x: c1Rect.maxX - 30, y: c1Rect.minY + 25,
+                 font: assets.ctFont(assets.monoMed, size: 15), color: C_GOLD, align: 2)
 
         let exprRect = CGRect(x: c1Rect.minX + 30, y: c1Rect.minY + 72, width: c1Rect.width - 60, height: 122)
         fillRoundedRect(ctx, exprRect, radius: 14, fill: C_INSET, stroke: C_BORDER_W, lineWidth: 1.2)
@@ -942,12 +937,12 @@ func drawScene02AQuickAPI(_ ctx: CGContext, t: Double, assets: Assets) {
         }
 
         let ansIn = ramp(t, 26.1, 0.5)
-        drawText(ctx, "RESPONSE", x: c1Rect.minX + 30, y: c1Rect.minY + 258, font: assets.ctFont(assets.monoReg, size: 13), color: C_SUBTLE, tracking: 1.6)
+        drawText(ctx, "Response", x: c1Rect.minX + 30, y: c1Rect.minY + 256, font: assets.ctFont(assets.bodyMed, size: 15), color: C_SUBTLE)
         drawText(ctx, solved ? "77,208,517" : "computing…", x: c1Rect.minX + 30, y: c1Rect.minY + 290,
                  font: assets.ctFont(assets.monoMed, size: 36), color: solved ? C_TEAL_HI : C_MUTED)
 
         if ansIn > 0.01 {
-            drawPill(ctx, text: "PASS · \(elapsedMs) ms", x: c1Rect.maxX - 220, y: c1Rect.minY + 292,
+            drawPill(ctx, text: "Pass · \(elapsedMs) ms", x: c1Rect.maxX - 216, y: c1Rect.minY + 292,
                      font: assets.ctFont(assets.monoMed, size: 15), color: C_TEAL_HI,
                      bg: C_TEAL.withAlpha(0.14), border: C_TEAL.withAlpha(0.55), padX: 16, padY: 9, alpha: ansIn)
         }
@@ -960,7 +955,7 @@ func drawScene02AQuickAPI(_ ctx: CGContext, t: Double, assets: Assets) {
     if c2In > 0.01 {
         ctx.saveGState()
         ctx.setAlpha(CGFloat(c2In))
-        drawText(ctx, "GENERATED TOKEN SEQUENCE", x: c2Rect.minX + 28, y: c2Rect.minY + 24, font: assets.ctFont(assets.monoMed, size: 14), color: C_SKY, tracking: 2.0)
+        drawText(ctx, "Generated token sequence", x: c2Rect.minX + 28, y: c2Rect.minY + 22, font: assets.ctFont(assets.bodySemi, size: 17), color: C_SKY)
         let seqTokens = ["k7", "m3", "p9", "r5"]
         var tx = c2Rect.minX + 28.0
         for (idx, tok) in seqTokens.enumerated() {
@@ -973,7 +968,7 @@ func drawScene02AQuickAPI(_ ctx: CGContext, t: Double, assets: Assets) {
                               border: isAns ? C_TEAL.withAlpha(0.55) : C_BORDER_W, padX: 24, padY: 13)
             tx += tw + 16
         }
-        drawText(ctx, "Fresh every session · zero static cache", x: c2Rect.maxX - 30, y: c2Rect.minY + 86,
+        drawText(ctx, "Fresh every session", x: c2Rect.maxX - 30, y: c2Rect.minY + 86,
                  font: assets.ctFont(assets.bodyReg, size: 17), color: C_MUTED, align: 2)
         ctx.restoreGState()
     }
@@ -984,7 +979,7 @@ func drawScene02AQuickAPI(_ ctx: CGContext, t: Double, assets: Assets) {
     if c3In > 0.01 {
         ctx.saveGState()
         ctx.setAlpha(CGFloat(c3In))
-        drawText(ctx, "EXACT FORMATTING RULE", x: c3Rect.minX + 28, y: c3Rect.minY + 24, font: assets.ctFont(assets.monoMed, size: 14), color: C_TEAL, tracking: 2.0)
+        drawText(ctx, "Exact formatting rule", x: c3Rect.minX + 28, y: c3Rect.minY + 22, font: assets.ctFont(assets.bodySemi, size: 17), color: C_TEAL)
         fillRoundedRect(ctx, CGRect(x: c3Rect.minX + 28, y: c3Rect.minY + 68, width: c3Rect.width - 56, height: 78), radius: 12, fill: C_INSET, stroke: C_TEAL.withAlpha(0.35), lineWidth: 1.2)
         drawText(ctx, "{\"keys\": 3, \"prose\": 0, \"valid_json\": true}", x: c3Rect.minX + 52, y: c3Rect.minY + 94, font: assets.ctFont(assets.monoMed, size: 23), color: C_TEAL_HI)
         ctx.restoreGState()
@@ -1008,7 +1003,7 @@ func drawScene02BTwelveSuites(_ ctx: CGContext, t: Double, assets: Assets) {
     ctx.saveGState()
     ctx.setAlpha(CGFloat(a))
 
-    drawSceneHeader(ctx, assets: assets, eyebrow: "02  /  AUTHENTICATED API · TWELVE SUITES",
+    drawSceneHeader(ctx, assets: assets,
                     line1: "Twelve research suites.", line2: "Server-side truth.", enter: ramp(t, 32.0, 0.75))
 
     let suites: [(String, String, Int)] = [
@@ -1040,7 +1035,7 @@ func drawScene02BTwelveSuites(_ ctx: CGContext, t: Double, assets: Assets) {
         let cy = gridY + Double(row) * (cellH + cellGap)
         let sIn = ramp(t, 32.5 + Double(idx) * 0.22, 0.45)
         let catCol: RGBA = s.2 == 0 ? C_TEAL : (s.2 == 1 ? C_GOLD : C_SKY)
-        let catLbl = s.2 == 0 ? "TIER-ELIGIBLE" : (s.2 == 1 ? "SELF-REPORT" : "OPT-IN EXTERNAL")
+        let catLbl = s.2 == 0 ? "Tier-eligible" : (s.2 == 1 ? "Self-report" : "Opt-in external")
         let isSuite12 = idx == 11
         let dimOthers = isSuite12 ? 1.0 : lerp(1.0, 0.46, consentFocus)
 
@@ -1054,7 +1049,7 @@ func drawScene02BTwelveSuites(_ ctx: CGContext, t: Double, assets: Assets) {
             ctx.setAlpha(CGFloat(sIn * dimOthers))
             drawText(ctx, s.0, x: r.minX + 20, y: r.minY + 18, font: assets.ctFont(assets.monoMed, size: 16), color: catCol)
             drawText(ctx, s.1, x: r.minX + 20, y: r.minY + 54, font: assets.ctFont(assets.displayBold, size: 26), color: C_TEXT)
-            drawText(ctx, catLbl, x: r.minX + 20, y: r.maxY - 34, font: assets.ctFont(assets.monoReg, size: 12), color: catCol.withAlpha(0.82), tracking: 1.2)
+            drawText(ctx, catLbl, x: r.minX + 20, y: r.maxY - 36, font: assets.ctFont(assets.bodyMed, size: 14), color: catCol.withAlpha(0.86))
             ctx.restoreGState()
         }
     }
@@ -1064,15 +1059,15 @@ func drawScene02BTwelveSuites(_ ctx: CGContext, t: Double, assets: Assets) {
         ctx.saveGState()
         ctx.setAlpha(CGFloat(legIn))
         let items: [(String, RGBA)] = [
-            ("Suites 1–5 & 10 · Tier-eligible", C_TEAL),
-            ("Suites 6–9 & 11 · Research self-report", C_GOLD),
+            ("Suites 1 to 5 and 10 · Tier-eligible", C_TEAL),
+            ("Suites 6 to 9 and 11 · Research self-report", C_GOLD),
             ("Suite 12 · Opt-in external evaluator", C_SKY),
         ]
         var lx = 110.0
         for (txt, col) in items {
             ctx.setFillColor(col.cgColor)
             ctx.fillEllipse(in: CGRect(x: lx, y: 856, width: 10, height: 10))
-            let w = drawText(ctx, txt, x: lx + 18, y: 849, font: assets.ctFont(assets.monoReg, size: 14), color: C_MUTED)
+            let w = drawText(ctx, txt, x: lx + 18, y: 849, font: assets.ctFont(assets.bodyMed, size: 15), color: C_MUTED)
             lx += w + 46
         }
         ctx.restoreGState()
@@ -1084,20 +1079,23 @@ func drawScene02BTwelveSuites(_ ctx: CGContext, t: Double, assets: Assets) {
         drawGlassCard(ctx, rect: sbRect, radius: 20, alpha: sbIn, accentBorder: C_TEAL.withAlpha(0.45))
         ctx.saveGState()
         ctx.setAlpha(CGFloat(sbIn))
-        drawText(ctx, "SERVER-SIDE BOUNDARY", x: sbRect.minX + 28, y: sbRect.minY + 24,
-                 font: assets.ctFont(assets.monoMed, size: 14), color: C_TEAL, tracking: 2.2)
+        drawText(ctx, "Server-side boundary", x: sbRect.minX + 28, y: sbRect.minY + 22,
+                 font: assets.ctFont(assets.bodySemi, size: 17), color: C_TEAL)
         let rows: [(String, String, Double)] = [
             ("Tasks",            "selected or generated per session", 36.5),
             ("Expected answers", "never leave the server",            37.3),
-            ("Policy check",     "scored + timed server-side",        38.2),
+            ("Policy check",     "scored and timed server-side",      38.2),
         ]
         for (i, row) in rows.enumerated() {
             let rp = ramp(t, row.2, 0.5)
             if rp <= 0.01 { continue }
-            let ry = sbRect.minY + 64 + Double(i) * 56.0
-            fillRoundedRect(ctx, CGRect(x: sbRect.minX + 24, y: ry, width: sbRect.width - 48, height: 46), radius: 10, fill: C_INSET.withAlpha(0.96 * rp), stroke: C_BORDER_W.withAlpha(0.14 * rp))
-            drawText(ctx, row.0, x: sbRect.minX + 40, y: ry + 12, font: assets.ctFont(assets.bodySemi, size: 16), color: C_TEXT.withAlpha(rp))
-            drawText(ctx, row.1, x: sbRect.maxX - 40, y: ry + 13, font: assets.ctFont(assets.monoReg, size: 13.5), color: C_TEAL_HI.withAlpha(rp), align: 2)
+            let ry = sbRect.minY + 68 + Double(i) * 56.0
+            if i > 0 {
+                ctx.setFillColor(C_BORDER_W.withAlpha(0.16 * rp).cgColor)
+                ctx.fill(CGRect(x: sbRect.minX + 28, y: ry - 10, width: sbRect.width - 56, height: 1.0))
+            }
+            drawText(ctx, row.0, x: sbRect.minX + 28, y: ry + 8, font: assets.ctFont(assets.bodySemi, size: 16), color: C_TEXT.withAlpha(rp))
+            drawText(ctx, row.1, x: sbRect.maxX - 28, y: ry + 9, font: assets.ctFont(assets.bodyReg, size: 15), color: C_TEAL_HI.withAlpha(rp), align: 2)
         }
         ctx.restoreGState()
     }
@@ -1107,8 +1105,8 @@ func drawScene02BTwelveSuites(_ ctx: CGContext, t: Double, assets: Assets) {
         drawGlassCard(ctx, rect: cgRect, radius: 20, alpha: consentFocus, accentBorder: C_SKY.withAlpha(0.58))
         ctx.saveGState()
         ctx.setAlpha(CGFloat(consentFocus))
-        drawText(ctx, "SUITE 12 · EXTERNAL DATA BOUNDARY", x: cgRect.minX + 28, y: cgRect.minY + 24,
-                 font: assets.ctFont(assets.monoMed, size: 14), color: C_SKY, tracking: 2.0)
+        drawText(ctx, "Suite 12 · External data boundary", x: cgRect.minX + 28, y: cgRect.minY + 22,
+                 font: assets.ctFont(assets.bodySemi, size: 17), color: C_SKY)
         drawWrappedText(ctx, "Answers are sent to an external provider only when the caller starting the session explicitly agrees.",
                         x: cgRect.minX + 28, y: cgRect.minY + 62, width: cgRect.width - 56,
                         font: assets.ctFont(assets.bodyReg, size: 20), color: C_TEXT, lineHeight: 30)
@@ -1117,8 +1115,8 @@ func drawScene02BTwelveSuites(_ ctx: CGContext, t: Double, assets: Assets) {
         fillRoundedRect(ctx, swRect, radius: 12, fill: C_INSET, stroke: C_SKY.withAlpha(0.45), lineWidth: 1.2)
         drawText(ctx, "external_eval_consent", x: swRect.minX + 18, y: swRect.minY + 15, font: assets.ctFont(assets.monoMed, size: 16), color: C_MUTED)
         let toggleP = ramp(t, 44.0, 0.65)
-        drawText(ctx, toggleP > 0.5 ? "OPT-IN REQUIRED" : "OFF BY DEFAULT", x: swRect.maxX - 18, y: swRect.minY + 15,
-                 font: assets.ctFont(assets.monoMed, size: 14), color: toggleP > 0.5 ? C_SKY : C_SUBTLE, align: 2)
+        drawText(ctx, toggleP > 0.5 ? "Opt-in required" : "Off by default", x: swRect.maxX - 18, y: swRect.minY + 15,
+                 font: assets.ctFont(assets.bodySemi, size: 15), color: toggleP > 0.5 ? C_SKY : C_SUBTLE, align: 2)
         ctx.restoreGState()
     }
 
@@ -1136,7 +1134,7 @@ func drawScene03SignedCredentials(_ ctx: CGContext, t: Double, assets: Assets) {
     ctx.saveGState()
     ctx.setAlpha(CGFloat(a))
 
-    drawSceneHeader(ctx, assets: assets, eyebrow: "03  /  SIGNED CREDENTIALS",
+    drawSceneHeader(ctx, assets: assets,
                     line1: "Signed. Time-limited.", line2: "Checkable.", enter: ramp(t, 48.35, 0.75))
 
     let cardIn = ramp(t, 48.9, 0.75)
@@ -1145,19 +1143,19 @@ func drawScene03SignedCredentials(_ ctx: CGContext, t: Double, assets: Assets) {
     if cardIn > 0.01 {
         ctx.saveGState()
         ctx.setAlpha(CGFloat(cardIn))
-        drawText(ctx, "VCP ATTESTATION CREDENTIAL", x: cRect.minX + 32, y: cRect.minY + 28,
-                 font: assets.ctFont(assets.monoMed, size: 14), color: C_TEAL, tracking: 2.2)
-        drawPill(ctx, text: "ED25519 SIGNED", x: cRect.maxX - 188, y: cRect.minY + 20,
-                 font: assets.ctFont(assets.monoMed, size: 12.5), color: C_TEAL_HI,
+        drawText(ctx, "VCP attestation credential", x: cRect.minX + 32, y: cRect.minY + 26,
+                 font: assets.ctFont(assets.bodySemi, size: 17), color: C_TEAL)
+        drawPill(ctx, text: "Ed25519 signed", x: cRect.maxX - 184, y: cRect.minY + 20,
+                 font: assets.ctFont(assets.bodyMed, size: 14), color: C_TEAL_HI,
                  bg: C_TEAL.withAlpha(0.14), border: C_TEAL.withAlpha(0.50), padX: 14, padY: 6)
 
         let rows: [(String, String, Double, RGBA)] = [
-            ("issuer",       "\"mettle.sh\"",                  52.6, C_TEAL_HI),
-            ("policy",       "\"mettle-policy-v1\"",           53.4, C_TEXT),
-            ("result",       "\"passed\"",                     54.2, C_TEAL_HI),
-            ("tier",         "\"bronze\"  // Suites 1–5",      55.0, C_GOLD),
-            ("expires_in",   "3600s  (1 hour)",                57.2, C_SKY),
-            ("jti",          "\"cred_9f4a…c21e\"  (revocable)",59.4, C_MUTED),
+            ("issuer",       "\"mettle.sh\"",                    52.6, C_TEAL_HI),
+            ("policy",       "\"mettle-policy-v1\"",             53.4, C_TEXT),
+            ("result",       "\"passed\"",                       54.2, C_TEAL_HI),
+            ("tier",         "\"bronze\"  (Suites 1 to 5)",      55.0, C_GOLD),
+            ("expires_in",   "3600s  (1 hour)",                  57.2, C_SKY),
+            ("jti",          "\"cred_9f4a…c21e\"  (revocable)",  59.4, C_MUTED),
         ]
         let boxRect = CGRect(x: cRect.minX + 30, y: cRect.minY + 74, width: cRect.width - 60, height: 326)
         fillRoundedRect(ctx, boxRect, radius: 14, fill: C_INSET, stroke: C_BORDER_W)
@@ -1172,7 +1170,7 @@ func drawScene03SignedCredentials(_ ctx: CGContext, t: Double, assets: Assets) {
         if sigIn > 0.01 {
             let sRect = CGRect(x: cRect.minX + 30, y: cRect.minY + 424, width: cRect.width - 60, height: 112)
             fillRoundedRect(ctx, sRect, radius: 14, fill: C_TEAL.withAlpha(0.08), stroke: C_TEAL.withAlpha(0.45 * sigIn), lineWidth: 1.4)
-            drawText(ctx, "OFFLINE SIGNATURE CHECK", x: sRect.minX + 24, y: sRect.minY + 20, font: assets.ctFont(assets.monoMed, size: 13.5), color: C_TEAL.withAlpha(sigIn), tracking: 2.0)
+            drawText(ctx, "Offline signature check", x: sRect.minX + 24, y: sRect.minY + 20, font: assets.ctFont(assets.bodySemi, size: 16), color: C_TEAL.withAlpha(sigIn))
             drawText(ctx, "Verifies who issued the record and detects any alteration.", x: sRect.minX + 24, y: sRect.minY + 52, font: assets.ctFont(assets.bodyMed, size: 21), color: C_TEXT.withAlpha(sigIn))
         }
         ctx.restoreGState()
@@ -1184,7 +1182,7 @@ func drawScene03SignedCredentials(_ ctx: CGContext, t: Double, assets: Assets) {
     if expIn > 0.01 {
         ctx.saveGState()
         ctx.setAlpha(CGFloat(expIn))
-        drawText(ctx, "LIFETIME & REVOCATION", x: eRect.minX + 30, y: eRect.minY + 24, font: assets.ctFont(assets.monoMed, size: 14), color: C_SKY, tracking: 2.2)
+        drawText(ctx, "Lifetime and revocation", x: eRect.minX + 30, y: eRect.minY + 22, font: assets.ctFont(assets.bodySemi, size: 17), color: C_SKY)
 
         let dCx = eRect.minX + 102.0
         let dCy = eRect.minY + 132.0
@@ -1215,20 +1213,25 @@ func drawScene03SignedCredentials(_ ctx: CGContext, t: Double, assets: Assets) {
     if tierIn > 0.01 {
         ctx.saveGState()
         ctx.setAlpha(CGFloat(tierIn))
-        drawText(ctx, "CURRENT POLICY · TIER BOUNDARY", x: tRect.minX + 30, y: tRect.minY + 24, font: assets.ctFont(assets.monoMed, size: 14), color: C_GOLD, tracking: 2.2)
+        drawText(ctx, "Current policy · Tier boundary", x: tRect.minX + 30, y: tRect.minY + 22, font: assets.ctFont(assets.bodySemi, size: 17), color: C_GOLD)
 
         let tiers: [(String, String, Bool)] = [
-            ("BRONZE", "Highest tier available today · Suites 1–5",              true),
-            ("SILVER", "Not issued · self-report suites excluded",              false),
-            ("GOLD",   "Not issued · self-report suites excluded",              false),
+            ("Bronze", "Highest tier available today · Suites 1 to 5",         true),
+            ("Silver", "Not issued · self-report suites excluded",           false),
+            ("Gold",   "Not issued · self-report suites excluded",           false),
         ]
         for (i, tr) in tiers.enumerated() {
             let ry = tRect.minY + 66 + Double(i) * 66.0
             let rr = CGRect(x: tRect.minX + 28, y: ry, width: tRect.width - 56, height: 54)
-            fillRoundedRect(ctx, rr, radius: 12,
-                            fill: tr.2 ? C_TEAL.withAlpha(0.11) : C_INSET,
-                            stroke: tr.2 ? C_TEAL.withAlpha(0.58) : C_BORDER_W, lineWidth: tr.2 ? 1.5 : 1.0)
-            drawText(ctx, tr.0, x: rr.minX + 20, y: rr.minY + 15, font: assets.ctFont(assets.monoMed, size: 18), color: tr.2 ? C_TEAL_HI : C_SUBTLE)
+            if tr.2 {
+                fillRoundedRect(ctx, rr, radius: 12,
+                                fill: C_TEAL.withAlpha(0.11),
+                                stroke: C_TEAL.withAlpha(0.58), lineWidth: 1.5)
+            } else if i > 1 {
+                ctx.setFillColor(C_BORDER_W.withAlpha(0.16).cgColor)
+                ctx.fill(CGRect(x: rr.minX + 12, y: ry - 6, width: rr.width - 24, height: 1.0))
+            }
+            drawText(ctx, tr.0, x: rr.minX + 20, y: rr.minY + 14, font: assets.ctFont(assets.displayMed, size: 20), color: tr.2 ? C_TEAL_HI : C_SUBTLE)
             drawText(ctx, tr.1, x: rr.minX + 146, y: rr.minY + 16, font: assets.ctFont(assets.bodyReg, size: 17), color: tr.2 ? C_TEXT : C_SUBTLE)
         }
 
@@ -1251,7 +1254,7 @@ func drawScene04HonestBoundaries(_ ctx: CGContext, t: Double, assets: Assets) {
     ctx.saveGState()
     ctx.setAlpha(CGFloat(a))
 
-    drawSceneHeader(ctx, assets: assets, eyebrow: "04  /  HONEST BOUNDARIES",
+    drawSceneHeader(ctx, assets: assets,
                     line1: "Evidence stays", line2: "clearly bounded.", enter: ramp(t, 71.45, 0.75))
 
     let lIn = ramp(t, 75.5, 0.75)
@@ -1260,8 +1263,13 @@ func drawScene04HonestBoundaries(_ ctx: CGContext, t: Double, assets: Assets) {
     if lIn > 0.01 {
         ctx.saveGState()
         ctx.setAlpha(CGFloat(lIn))
-        drawText(ctx, "BOUNDARY · A SUITE SCORE CANNOT ESTABLISH", x: lRect.minX + 30, y: lRect.minY + 26,
-                 font: assets.ctFont(assets.monoMed, size: 14), color: C_GOLD, tracking: 2.0)
+        drawText(ctx, "A suite score cannot establish", x: lRect.minX + 30, y: lRect.minY + 24,
+                 font: assets.ctFont(assets.bodySemi, size: 18), color: C_GOLD)
+
+        // Subtle cross hairlines instead of nested card-in-card boxes
+        ctx.setFillColor(C_GOLD.withAlpha(0.20).cgColor)
+        ctx.fill(CGRect(x: lRect.minX + 30, y: lRect.minY + 226, width: lRect.width - 60, height: 1.0))
+        ctx.fill(CGRect(x: lRect.midX, y: lRect.minY + 86, width: 1.0, height: 276))
 
         let bounds: [(String, Double)] = [
             ("Freedom",       78.2),
@@ -1269,19 +1277,16 @@ func drawScene04HonestBoundaries(_ ctx: CGContext, t: Double, assets: Assets) {
             ("Consciousness", 80.1),
             ("Identity",      81.1),
         ]
-        let bw = 374.0
-        let bh = 132.0
+        let bw = 385.0
+        let bh = 140.0
         for (i, b) in bounds.enumerated() {
             let col = i % 2
             let row = i / 2
             let bp = ramp(t, b.1, 0.5)
             if bp <= 0.01 { continue }
-            let bx = lRect.minX + 30.0 + Double(col) * (bw + 22.0)
-            let by = lRect.minY + 72.0 + Double(row) * (bh + 20.0)
-            let br = CGRect(x: bx, y: by, width: bw, height: bh)
-            fillRoundedRect(ctx, br, radius: 14, fill: C_INSET.withAlpha(0.96 * bp), stroke: C_GOLD.withAlpha(0.42 * bp), lineWidth: 1.2)
-            drawText(ctx, "NOT ESTABLISHED BY SCORE", x: br.minX + 22, y: br.minY + 24, font: assets.ctFont(assets.monoMed, size: 12), color: C_GOLD.withAlpha(0.85 * bp), tracking: 1.6)
-            drawText(ctx, b.0, x: br.minX + 22, y: br.minY + 58, font: assets.ctFont(assets.displayBold, size: 32), color: C_TEXT.withAlpha(bp))
+            let bx = lRect.minX + 34.0 + Double(col) * (bw + 16.0)
+            let by = lRect.minY + 86.0 + Double(row) * (bh + 16.0)
+            drawText(ctx, b.0, x: bx + 16, y: by + 44, font: assets.ctFont(assets.displayBold, size: 36), color: C_TEXT.withAlpha(bp))
         }
         ctx.restoreGState()
     }
@@ -1292,24 +1297,24 @@ func drawScene04HonestBoundaries(_ ctx: CGContext, t: Double, assets: Assets) {
     if rIn > 0.01 {
         ctx.saveGState()
         ctx.setAlpha(CGFloat(rIn))
-        drawText(ctx, "GOVERNANCE METADATA · SELF-REPORT BOUNDARY", x: rRect.minX + 30, y: rRect.minY + 26,
-                 font: assets.ctFont(assets.monoMed, size: 14), color: C_TEAL, tracking: 2.0)
+        drawText(ctx, "Governance metadata · Self-report boundary", x: rRect.minX + 30, y: rRect.minY + 24,
+                 font: assets.ctFont(assets.bodySemi, size: 17), color: C_TEAL)
 
         let vcpRect = CGRect(x: rRect.minX + 30, y: rRect.minY + 72, width: rRect.width - 60, height: 196)
         fillRoundedRect(ctx, vcpRect, radius: 14, fill: C_INSET, stroke: C_GOLD.withAlpha(0.55), lineWidth: 1.4)
-        drawText(ctx, "VALUE CONTEXT PROTOCOL", x: vcpRect.minX + 24, y: vcpRect.minY + 22, font: assets.ctFont(assets.monoMed, size: 13.5), color: C_GOLD, tracking: 1.8)
-        drawPill(ctx, text: "CALLER-PROVIDED · UNVERIFIED", x: vcpRect.maxX - 318, y: vcpRect.minY + 16,
-                 font: assets.ctFont(assets.monoMed, size: 12.5), color: C_GOLD,
+        drawText(ctx, "Value Context Protocol", x: vcpRect.minX + 24, y: vcpRect.minY + 20, font: assets.ctFont(assets.bodySemi, size: 16), color: C_GOLD)
+        drawPill(ctx, text: "Caller-provided · Unverified", x: vcpRect.maxX - 270, y: vcpRect.minY + 15,
+                 font: assets.ctFont(assets.bodySemi, size: 14), color: C_GOLD,
                  bg: C_GOLD.withAlpha(0.12), border: C_GOLD.withAlpha(0.55), padX: 14, padY: 6)
         drawText(ctx, "declared_policy:     \"oversight-v1\"", x: vcpRect.minX + 24, y: vcpRect.minY + 74, font: assets.ctFont(assets.monoReg, size: 18), color: C_MUTED)
         drawText(ctx, "verified_by_mettle:  false", x: vcpRect.minX + 24, y: vcpRect.minY + 110, font: assets.ctFont(assets.monoMed, size: 18), color: C_GOLD)
         drawText(ctx, "Transparently carried in the record; never verified by challenge score.", x: vcpRect.minX + 24, y: vcpRect.minY + 150, font: assets.ctFont(assets.bodyReg, size: 16), color: C_SUBTLE)
 
-        let noteRect = CGRect(x: rRect.minX + 30, y: rRect.minY + 286, width: rRect.width - 60, height: 78)
-        fillRoundedRect(ctx, noteRect, radius: 12, fill: C_INSET, stroke: C_BORDER_W)
+        ctx.setFillColor(C_BORDER_W.withAlpha(0.16).cgColor)
+        ctx.fill(CGRect(x: rRect.minX + 30, y: rRect.minY + 292, width: rRect.width - 60, height: 1.0))
         drawWrappedText(ctx, "Research questions guide inquiry while scores record only session performance.",
-                        x: noteRect.minX + 22, y: noteRect.minY + 18, width: noteRect.width - 44,
-                        font: assets.ctFont(assets.bodyMed, size: 18), color: C_TEXT, lineHeight: 24)
+                        x: rRect.minX + 30, y: rRect.minY + 310, width: rRect.width - 60,
+                        font: assets.ctFont(assets.bodyMed, size: 19), color: C_TEXT, lineHeight: 26)
         ctx.restoreGState()
     }
 
@@ -1319,8 +1324,8 @@ func drawScene04HonestBoundaries(_ ctx: CGContext, t: Double, assets: Assets) {
         drawGlassCard(ctx, rect: bRect, radius: 20, alpha: botIn, accentBorder: C_SKY.withAlpha(0.42))
         ctx.saveGState()
         ctx.setAlpha(CGFloat(botIn))
-        drawText(ctx, "RELYING-PARTY RESPONSIBILITY · PAIR WITH STAKES-APPROPRIATE CONTROLS",
-                 x: bRect.minX + 32, y: bRect.minY + 24, font: assets.ctFont(assets.monoMed, size: 14), color: C_SKY, tracking: 2.0)
+        drawText(ctx, "Relying-party responsibility: pair with controls proportionate to the stakes",
+                 x: bRect.minX + 32, y: bRect.minY + 22, font: assets.ctFont(assets.bodySemi, size: 17), color: C_SKY)
 
         let pills: [(String, Double, RGBA)] = [
             ("Research comparison",           91.0, C_TEAL),
@@ -1359,20 +1364,20 @@ func drawScene05ExploreMettle(_ ctx: CGContext, t: Double, assets: Assets) {
 
     let titleIn = ramp(t, 99.6, 0.85)
     let dy = (1.0 - titleIn) * 24.0
-    drawText(ctx, "APACHE 2.0 OPEN SOURCE", x: 110, y: 162 + dy, font: assets.ctFont(assets.monoMed, size: 17), color: C_TEAL.withAlpha(titleIn), tracking: 3.4)
-    drawText(ctx, "Measure your", x: 110, y: 208 + dy, font: assets.ctFont(assets.displayBold, size: 86), color: C_TEXT.withAlpha(titleIn), tracking: -2.4)
-    drawText(ctx, "mettle.", x: 110, y: 300 + dy, font: assets.ctFont(assets.displayBold, size: 86), color: C_TEAL.withAlpha(titleIn), tracking: -2.4)
-    drawAccentRule(ctx, x: 110, y: 416, width: 120, progress: ramp(t, 100.4, 0.8))
+    drawText(ctx, "Measure your", x: 110, y: 174 + dy, font: assets.ctFont(assets.displayBold, size: 86), color: C_TEXT.withAlpha(titleIn), tracking: -2.4)
+    drawText(ctx, "mettle.", x: 110, y: 266 + dy, font: assets.ctFont(assets.displayBold, size: 86), color: C_TEAL.withAlpha(titleIn), tracking: -2.4)
+    drawAccentRule(ctx, x: 110, y: 380, width: 120, progress: ramp(t, 100.4, 0.8))
+    drawText(ctx, "Open source under the Apache 2.0 licence.", x: 110, y: 404 + dy, font: assets.ctFont(assets.bodyReg, size: 22), color: C_MUTED.withAlpha(titleIn))
 
     let cliIn = ramp(t, 103.0, 0.75)
     let apiIn = ramp(t, 107.0, 0.75)
 
     if cliIn > 0.01 {
-        let r1 = CGRect(x: 110, y: 454 + (1.0 - cliIn) * 16.0, width: 452, height: 158)
+        let r1 = CGRect(x: 110, y: 462 + (1.0 - cliIn) * 16.0, width: 452, height: 158)
         drawGlassCard(ctx, rect: r1, radius: 18, alpha: cliIn, accentBorder: C_TEAL.withAlpha(0.40))
         ctx.saveGState()
         ctx.setAlpha(CGFloat(cliIn))
-        drawText(ctx, "LOCAL CLI · UNSIGNED", x: r1.minX + 24, y: r1.minY + 22, font: assets.ctFont(assets.monoMed, size: 13), color: C_TEAL, tracking: 2.0)
+        drawText(ctx, "Local CLI · Unsigned", x: r1.minX + 24, y: r1.minY + 20, font: assets.ctFont(assets.bodySemi, size: 16), color: C_TEAL)
         fillRoundedRect(ctx, CGRect(x: r1.minX + 24, y: r1.minY + 54, width: r1.width - 48, height: 48), radius: 10, fill: C_INSET, stroke: C_BORDER_W)
         drawText(ctx, "$ pip install mettle-verifier", x: r1.minX + 38, y: r1.minY + 67, font: assets.ctFont(assets.monoMed, size: 18), color: C_TEAL_HI)
         drawText(ctx, "Local screening without a server.", x: r1.minX + 24, y: r1.minY + 116, font: assets.ctFont(assets.bodyReg, size: 16), color: C_MUTED)
@@ -1380,11 +1385,11 @@ func drawScene05ExploreMettle(_ ctx: CGContext, t: Double, assets: Assets) {
     }
 
     if apiIn > 0.01 {
-        let r2 = CGRect(x: 586, y: 454 + (1.0 - apiIn) * 16.0, width: 452, height: 158)
+        let r2 = CGRect(x: 586, y: 462 + (1.0 - apiIn) * 16.0, width: 452, height: 158)
         drawGlassCard(ctx, rect: r2, radius: 18, alpha: apiIn, accentBorder: C_GOLD.withAlpha(0.42))
         ctx.saveGState()
         ctx.setAlpha(CGFloat(apiIn))
-        drawText(ctx, "SERVER API · SIGNED", x: r2.minX + 24, y: r2.minY + 22, font: assets.ctFont(assets.monoMed, size: 13), color: C_GOLD, tracking: 2.0)
+        drawText(ctx, "Server API · Signed", x: r2.minX + 24, y: r2.minY + 20, font: assets.ctFont(assets.bodySemi, size: 16), color: C_GOLD)
         fillRoundedRect(ctx, CGRect(x: r2.minX + 24, y: r2.minY + 54, width: r2.width - 48, height: 48), radius: 10, fill: C_INSET, stroke: C_BORDER_W)
         drawText(ctx, "POST /api/mettle/sessions", x: r2.minX + 38, y: r2.minY + 67, font: assets.ctFont(assets.monoMed, size: 18), color: C_TEXT)
         drawText(ctx, "Time-limited, revocable VCP credentials.", x: r2.minX + 24, y: r2.minY + 116, font: assets.ctFont(assets.bodyReg, size: 16), color: C_MUTED)
