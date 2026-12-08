@@ -276,7 +276,7 @@ def _open_state(envelope: dict[str, Any], state_key: bytes) -> dict[str, Any]:
     expected = hmac.new(
         state_key, _canonical_json(snapshot), hashlib.sha256
     ).hexdigest()
-    if not hmac.compare_digest(supplied, expected):
+    if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("ascii")):
         raise HolderServiceUnavailable("Holder state authentication failed")
     return snapshot
 
@@ -643,6 +643,13 @@ class SignPresentationRequest(StrictModel):
     expires_at: str = Field(min_length=1, max_length=256)
 
 
+_HOLDER_SECURITY_HEADERS = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+}
+
+
 class RequestBodyLimitMiddleware:
     def __init__(self, app: Any, maximum_bytes: int = MAX_REQUEST_BYTES) -> None:
         self.app = app
@@ -652,45 +659,81 @@ class RequestBodyLimitMiddleware:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
-        headers = dict(scope.get("headers", []))
-        content_length = headers.get(b"content-length")
+        content_lengths = [
+            value
+            for name, value in scope.get("headers", [])
+            if name.lower() == b"content-length"
+        ]
+        if len(content_lengths) > 1:
+            response = JSONResponse(
+                {"detail": "Content-Length is invalid"},
+                status_code=400,
+                headers=_HOLDER_SECURITY_HEADERS,
+            )
+            await response(scope, receive, send)
+            return
+        content_length = content_lengths[0] if content_lengths else None
         if content_length is not None:
             try:
-                declared_bytes = int(content_length)
-                if declared_bytes < 0:
+                declared_text = content_length.decode("ascii").strip()
+                if not declared_text.isdigit():
                     raise ValueError
+                declared_bytes = int(declared_text)
                 if declared_bytes > self.maximum_bytes:
                     response = JSONResponse(
-                        {"detail": "Request body is too large"}, status_code=413
+                        {"detail": "Request body is too large"},
+                        status_code=413,
+                        headers=_HOLDER_SECURITY_HEADERS,
                     )
                     await response(scope, receive, send)
                     return
-            except ValueError:
+            except (UnicodeDecodeError, ValueError):
                 response = JSONResponse(
-                    {"detail": "Content-Length is invalid"}, status_code=400
+                    {"detail": "Content-Length is invalid"},
+                    status_code=400,
+                    headers=_HOLDER_SECURITY_HEADERS,
                 )
                 await response(scope, receive, send)
                 return
-        consumed = 0
 
-        async def limited_receive() -> dict[str, Any]:
-            nonlocal consumed
+        body = bytearray()
+        disconnected = False
+        while True:
             message = await receive()
-            if message.get("type") == "http.request":
-                consumed += len(message.get("body", b""))
-                if consumed > self.maximum_bytes:
-                    raise HolderPolicyError("Request body is too large")
-            return message
+            message_type = message.get("type")
+            if message_type == "http.disconnect":
+                disconnected = True
+                break
+            if message_type != "http.request":
+                continue
+            body.extend(message.get("body", b""))
+            if len(body) > self.maximum_bytes:
+                response = JSONResponse(
+                    {"detail": "Request body is too large"},
+                    status_code=413,
+                    headers=_HOLDER_SECURITY_HEADERS,
+                )
+                await response(scope, receive, send)
+                return
+            if not message.get("more_body", False):
+                break
 
-        try:
-            await self.app(scope, limited_receive, send)
-        except HolderPolicyError as exc:
-            if str(exc) != "Request body is too large":
-                raise
-            response = JSONResponse(
-                {"detail": "Request body is too large"}, status_code=413
-            )
-            await response(scope, receive, send)
+        delivered = False
+
+        async def bounded_receive() -> dict[str, Any]:
+            nonlocal delivered
+            if disconnected:
+                return {"type": "http.disconnect"}
+            if not delivered:
+                delivered = True
+                return {
+                    "type": "http.request",
+                    "body": bytes(body),
+                    "more_body": False,
+                }
+            return await receive()
+
+        await self.app(scope, bounded_receive, send)
 
 
 def create_holder_service(
@@ -784,13 +827,17 @@ def create_holder_service(
             raise HolderServiceUnavailable(
                 "Holder control token is unavailable"
             ) from None
+        if not isinstance(expected, str) or not expected:
+            raise HolderServiceUnavailable("Holder control token is unavailable")
         prefix = "Bearer "
         supplied = (
             authorization[len(prefix) :]
             if isinstance(authorization, str) and authorization.startswith(prefix)
             else ""
         )
-        if not supplied or not hmac.compare_digest(supplied, expected):
+        if not supplied or not hmac.compare_digest(
+            supplied.encode("utf-8"), expected.encode("utf-8")
+        ):
             raise HTTPException(
                 status_code=401,
                 detail="Authentication required",

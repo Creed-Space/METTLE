@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import hmac
 import json
 import re
 import secrets
@@ -394,29 +395,58 @@ def verify_submission_proof(
         if proof is not None:
             raise ValueError("Presence proof supplied for a legacy session")
         return None
-    if proof is None:
+    if not isinstance(presence, dict):
+        raise ValueError("Presence session state is invalid")
+    if not isinstance(proof, dict):
         raise ValueError("Presence proof is required for this session")
-    if action != presence.get("current_action"):
+    current_action = presence.get("current_action")
+    if (
+        not isinstance(current_action, str)
+        or not current_action
+        or action != current_action
+    ):
         raise ValueError("Presence action is not currently issued")
-    if proof.get("nonce") != presence.get("nonce"):
+    expected_nonce = presence.get("nonce")
+    supplied_nonce = proof.get("nonce")
+    if (
+        not isinstance(expected_nonce, str)
+        or not expected_nonce
+        or not isinstance(supplied_nonce, str)
+        or not hmac.compare_digest(
+            supplied_nonce.encode("utf-8"), expected_nonce.encode("utf-8")
+        )
+    ):
         raise ValueError("Presence nonce is invalid or has already been used")
-    if proof.get("previous_transcript_hash") != presence.get("transcript_hash"):
+    expected_transcript = presence.get("transcript_hash")
+    supplied_transcript = proof.get("previous_transcript_hash")
+    if (
+        not isinstance(expected_transcript, str)
+        or not expected_transcript
+        or not isinstance(supplied_transcript, str)
+        or supplied_transcript != expected_transcript
+    ):
         raise ValueError("Presence transcript does not match current session state")
+    signature = proof.get("signature")
+    if not isinstance(signature, str) or not signature:
+        raise ValueError("Presence signature must be valid base64")
 
+    public_key_pem = presence.get("public_key_pem")
+    if not isinstance(public_key_pem, str) or not public_key_pem:
+        raise ValueError("Presence public key must be valid PEM")
     protocol = _protocol(presence.get("protocol"))
-    if protocol != key_protocol(presence["public_key_pem"]):
+    if protocol != key_protocol(public_key_pem):
         raise ValueError("Presence protocol does not match the session key")
     message = submission_signing_bytes(
         session_id=session_id,
         action=action,
-        nonce=proof["nonce"],
-        previous_transcript_hash=proof["previous_transcript_hash"],
+        nonce=supplied_nonce,
+        previous_transcript_hash=supplied_transcript,
         payload_hash=answer_hash(answers),
         protocol=protocol,
     )
-    public_key = _load_public_key(presence["public_key_pem"])
+    public_key = _load_public_key(public_key_pem)
     try:
-        public_key.verify(_decode_signature(proof["signature"], protocol), message)
+        public_key.verify(_decode_signature(signature, protocol), message)
     except InvalidSignature as exc:
         raise ValueError("Presence signature is invalid") from exc
     return message
@@ -489,19 +519,30 @@ def verify_holder_signature(
     challenge: dict[str, Any],
 ) -> None:
     """Verify that the bound holder signed one live presentation challenge."""
+    if not isinstance(challenge, dict):
+        raise ValueError("Presentation challenge is invalid")
+    raw_expires_at = challenge.get("expires_at")
+    if not isinstance(raw_expires_at, str) or not raw_expires_at:
+        raise ValueError("Presentation challenge expiry is invalid")
     try:
-        expires_at = datetime.fromisoformat(str(challenge["expires_at"]))
-    except (KeyError, TypeError, ValueError) as exc:
+        expires_at = datetime.fromisoformat(raw_expires_at.replace("Z", "+00:00"))
+    except ValueError as exc:
         raise ValueError("Presentation challenge expiry is invalid") from exc
     if expires_at.tzinfo is None or expires_at <= datetime.now(timezone.utc):
         raise ValueError("Presentation challenge has expired")
+    required_fields: dict[str, str] = {}
+    for field_name in ("challenge_id", "nonce", "audience", "credential_jti"):
+        field_val = challenge.get(field_name)
+        if not isinstance(field_val, str) or not field_val:
+            raise ValueError(f"Presentation challenge {field_name} is invalid")
+        required_fields[field_name] = field_val
     protocol = key_protocol(public_key_pem)
     message = presentation_signing_bytes(
-        challenge_id=challenge["challenge_id"],
-        nonce=challenge["nonce"],
-        audience=challenge["audience"],
-        credential_jti=challenge["credential_jti"],
-        expires_at=challenge["expires_at"],
+        challenge_id=required_fields["challenge_id"],
+        nonce=required_fields["nonce"],
+        audience=required_fields["audience"],
+        credential_jti=required_fields["credential_jti"],
+        expires_at=raw_expires_at,
         protocol=protocol,
     )
     try:
