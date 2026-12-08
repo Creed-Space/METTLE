@@ -1,5 +1,27 @@
 # METTLE release notes
 
+## [0.5.11]
+
+### Credential schema
+
+Credential schema `1.1` and suite policy `2026-08-14` remain unchanged.
+
+### Suite policy
+
+Challenge generation, scoring, response windows, and tier eligibility remain unchanged from `0.5.9`.
+
+### Public key changes
+
+No signing key, discovery format, or verification-key rotation is included.
+
+### Compatibility
+
+All public API routes, credential formats, Python 3.10 through 3.14 support, and the eleven public MCP tools remain compatible. HTTP static delivery adds pure-ASGI gzip compression (`StaticGZipMiddleware`) with RFC 9110 weak/strong `If-None-Match` (`304 Not Modified`) handling and a branded `404` page. The website frontend adds CSP-safe syntax highlighting, dark-mode `color-scheme`, and optimized self-hosted fonts and vendored icons. The homepage explainer is replaced with a concise, glitch-free 2:00 procedural 1080p30 CoreGraphics/CoreText film (`<= 15 MB`) with fresh Gemini 3.8 narration (`Sadaltager`), Lyria 3 Pro score, vendor-neutral external-evaluator copy, and 37 measured MAI-Transcribe 2 captions. The `v0.5.10` tag passed validation and 3-builder reproducibility before halting at `render-drift` on the retired `mettle-holder-staging` service; this patch removes `mettle-holder-staging` from active drift binding while recording retired services in `deploy/render-production.json`. Package, API, CLI, OpenAPI, and registry versions advance together.
+
+### Known limitations
+
+Passing results do not prove identity, substrate, or suitability for access. Independent protocol, cryptographic, privacy, adversarial ML, accessibility, and bilateral reviews remain pending. Rights-cleared held-out evaluation and deployment-specific key, recovery, and deletion receipts are still required.
+
 ## [0.5.10]
 
 ### Credential schema
