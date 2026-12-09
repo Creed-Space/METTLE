@@ -59,6 +59,11 @@ ACTION_PATTERN = re.compile(r"(?:suite|round):[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 JTI_PATTERN = re.compile(r"[0-9a-f]{32}")
 ISSUER_KEY_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 HOLDER_STATE_SCHEMA = "mettle-holder-state-v1"
+# An uncompleted session older than this is abandoned: it stops counting toward
+# max_active_sessions and is never signed for again. Same bound as the default
+# HolderPolicy.max_presentation_ttl_seconds (600 s), and longer than any issuer
+# session, which lives ACTIVE_SESSION_TTL (300 s) or its time budget if longer.
+HOLDER_SESSION_TTL_SECONDS = 600
 
 
 class HolderPolicyError(ValueError):
@@ -153,6 +158,13 @@ class _Session:
     completed: bool = False
     pending: _PendingSubmission | None = None
     committed_actions: set[str] = field(default_factory=set)
+    authorized_at: int = field(default_factory=lambda: int(time.time()))
+
+    def abandoned(self, now: float) -> bool:
+        """True once an uncompleted session has outlived any issuer session."""
+        return (
+            not self.completed and now - self.authorized_at > HOLDER_SESSION_TTL_SECONDS
+        )
 
 
 @dataclass
@@ -912,8 +924,10 @@ class PresenceHolder:
                 raise HolderPolicyError("Session has already been authorized")
             if len(self._sessions) >= self._policy.max_session_records:
                 raise HolderPolicyError("Session record budget is exhausted")
+            now = time.time()
             active_count = sum(
-                not session.completed for session in self._sessions.values()
+                not session.completed and not session.abandoned(now)
+                for session in self._sessions.values()
             )
             if active_count >= self._policy.max_active_sessions:
                 raise HolderPolicyError("Active-session budget is exhausted")
@@ -925,6 +939,7 @@ class PresenceHolder:
                 transcript_hash=transcript_hash,
                 sequence=0,
                 action=action,
+                authorized_at=int(now),
             )
 
     def sign_submission(
@@ -969,6 +984,8 @@ class PresenceHolder:
                 raise HolderPolicyError("Session is not authorized")
             if session.completed:
                 raise HolderPolicyError("Session is already complete")
+            if session.abandoned(time.time()):
+                raise HolderPolicyError("Session has expired")
             if session.sequence >= self._policy.max_actions_per_session:
                 raise HolderPolicyError("Per-session action budget is exhausted")
             if action != session.action:
@@ -1014,6 +1031,8 @@ class PresenceHolder:
                 raise HolderPolicyError("Submission was not durably reserved")
             if pending.signature is not None:
                 return pending.signature
+            if session is not None and session.abandoned(time.time()):
+                raise HolderPolicyError("Session has expired")
             signature_bytes = self._signer.sign(message)
             if (
                 not isinstance(signature_bytes, bytes)
@@ -1256,12 +1275,42 @@ class PresenceHolder:
                 len(credential.presentations)
                 >= self._policy.max_presentations_per_credential
             ):
+                self._prune_expired_reservations([credential], now)
+            if (
+                len(credential.presentations)
+                >= self._policy.max_presentations_per_credential
+            ):
                 raise HolderPolicyError("Credential presentation budget is exhausted")
+            if len(self._presentation_ids) >= self._policy.max_presentation_records:
+                self._prune_expired_reservations(self._credentials.values(), now)
             if len(self._presentation_ids) >= self._policy.max_presentation_records:
                 raise HolderPolicyError("Presentation record budget is exhausted")
             credential.presentations[challenge_id] = (message, None)
             self._presentation_ids[challenge_id] = (message, None)
             return message
+
+    def _prune_expired_reservations(self, credentials: Any, now: datetime) -> None:
+        """Drop unsigned reservations whose challenge expired; caller holds the lock.
+
+        A signature for an expired challenge is useless to any verifier, so even a
+        signature lost in a crash after signing cannot be replayed. Signed records
+        stay: they are the presentation budget actually spent.
+        """
+        for credential in list(credentials):
+            for challenge_id, (message, signature) in list(
+                credential.presentations.items()
+            ):
+                if signature is not None:
+                    continue
+                try:
+                    raw_expiry = json.loads(message)["expires_at"]
+                    expiry = datetime.fromisoformat(raw_expiry.replace("Z", "+00:00"))
+                    expired = expiry.tzinfo is not None and expiry <= now
+                except (KeyError, TypeError, ValueError, AttributeError):
+                    expired = False
+                if expired:
+                    del credential.presentations[challenge_id]
+                    self._presentation_ids.pop(challenge_id, None)
 
     def sign_reserved_presentation(
         self,
@@ -1305,13 +1354,15 @@ class PresenceHolder:
     def status(self) -> dict[str, Any]:
         """Return non-secret policy and lifecycle counters for operations."""
         with self._lock:
+            now = time.time()
             return {
                 "key_fingerprint": self._key_fingerprint,
                 "trusted_issuers": sorted(self._issuer_keys),
                 "allowed_audiences": sorted(self._allowed_audiences),
                 "sessions": len(self._sessions),
                 "active_sessions": sum(
-                    not session.completed for session in self._sessions.values()
+                    not session.completed and not session.abandoned(now)
+                    for session in self._sessions.values()
                 ),
                 "credentials": len(self._credentials),
                 "presentations": len(self._presentation_ids),
@@ -1348,6 +1399,7 @@ class PresenceHolder:
                         "completed": session.completed,
                         "pending": pending,
                         "committed_actions": sorted(session.committed_actions),
+                        "authorized_at": session.authorized_at,
                     }
                 )
 
@@ -1403,6 +1455,7 @@ class PresenceHolder:
         sessions: dict[str, _Session] = {}
         credentials: dict[str, _Credential] = {}
         presentation_ids: dict[str, tuple[bytes, str | None]] = {}
+        restored_at = int(time.time())
         for raw in raw_sessions:
             if not isinstance(raw, dict):
                 raise HolderPolicyError("Holder session state is invalid")
@@ -1452,6 +1505,16 @@ class PresenceHolder:
                 raise HolderPolicyError("Committed holder actions are duplicated")
             if action is not None and action in committed_actions:
                 raise HolderPolicyError("Current holder action was already committed")
+            # Snapshots written before authorized_at existed start the clock at
+            # restore, so their sessions expire one TTL later instead of never.
+            authorized_at = raw.get("authorized_at", restored_at)
+            if (
+                isinstance(authorized_at, bool)
+                or not isinstance(authorized_at, int)
+                or authorized_at < 0
+            ):
+                raise HolderPolicyError("Holder session authorization time is invalid")
+            authorized_at = min(authorized_at, restored_at)
             pending = None
             raw_pending = raw.get("pending")
             if raw_pending is not None:
@@ -1520,6 +1583,7 @@ class PresenceHolder:
                 completed=completed,
                 pending=pending,
                 committed_actions=committed_actions,
+                authorized_at=authorized_at,
             )
 
         for raw in raw_credentials:

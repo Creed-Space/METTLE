@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -71,7 +72,9 @@ if active_count >= tonumber(ARGV[2]) then return -1 end
 local hourly_count = tonumber(redis.call('GET', KEYS[2]) or '0')
 if hourly_count >= tonumber(ARGV[3]) then return -2 end
 redis.call('ZADD', KEYS[1], now + tonumber(ARGV[4]), ARGV[1])
-redis.call('EXPIRE', KEYS[1], tonumber(ARGV[4]))
+if redis.call('TTL', KEYS[1]) < tonumber(ARGV[4]) then
+  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[4]))
+end
 hourly_count = redis.call('INCR', KEYS[2])
 if hourly_count == 1 then
   redis.call('EXPIRE', KEYS[2], tonumber(ARGV[5]))
@@ -126,6 +129,15 @@ def _presentation_key(challenge_id: str) -> str:
 def _presentation_rate_key(user_id: str) -> str:
     minute = int(time.time() // 60)
     return f"{settings.redis_namespace}:presentation-rate:{user_id}:{minute}"
+
+
+def _active_session_lifetime(time_budget_ms: Any) -> int:
+    """Seconds an active session lives: ACTIVE_SESSION_TTL, or its whole budget if longer."""
+    try:
+        budget_s = math.ceil(float(time_budget_ms) / 1000)
+    except (TypeError, ValueError, OverflowError):
+        budget_s = 0
+    return max(ACTIVE_SESSION_TTL, budget_s)
 
 
 def _compute_session_elapsed_ms(session: dict[str, Any]) -> int:
@@ -193,7 +205,11 @@ class SessionManager:
         # check and increment later. Any generation/storage failure releases the
         # reservation below.
         session_id = secrets.token_urlsafe(32)
-        await self._reserve_rate_limits(user_id, session_id)
+        # The quota slot lives exactly as long as the session it reserves.
+        session_ttl = _active_session_lifetime(
+            self._time_budget_ms(resolved_suites, difficulty)
+        )
+        await self._reserve_rate_limits(user_id, session_id, session_ttl)
 
         try:
             return await self._create_reserved_session(
@@ -226,9 +242,6 @@ class SessionManager:
     ) -> tuple[str, dict[str, Any], dict[str, Any]]:
         """Generate and persist a session after its Redis quota reservation."""
         now = datetime.now(tz=timezone.utc)
-        expires_at = datetime.fromtimestamp(
-            now.timestamp() + ACTIVE_SESSION_TTL, tz=timezone.utc
-        )
 
         # Generate challenges for each suite
         client_challenges: dict[str, Any] = {}
@@ -277,17 +290,14 @@ class SessionManager:
             client_challenges[LLM_DYNAMIC_SUITE] = client
             server_answers[LLM_DYNAMIC_SUITE] = server
 
-        # Calculate time budget
-        has_novel = MULTI_ROUND_SUITE in resolved_suites
-        from scripts.engine import NovelReasoningChallenges
+        time_budget_ms = self._time_budget_ms(resolved_suites, difficulty)
 
-        if has_novel:
-            params = NovelReasoningChallenges.DIFFICULTY_PARAMS[difficulty]
-            time_budget_ms = (
-                params["time_budget_s"] * 1000 + len(resolved_suites) * 30000
-            )
-        else:
-            time_budget_ms = len(resolved_suites) * 30000  # 30s per single-shot suite
+        # A session must outlive its own time budget, or a slow session still
+        # inside its budget vanishes instead of being marked expired.
+        session_ttl = _active_session_lifetime(time_budget_ms)
+        expires_at = datetime.fromtimestamp(
+            now.timestamp() + session_ttl, tz=timezone.utc
+        )
 
         presence_state = None
         issued_client_challenges = client_challenges
@@ -352,10 +362,8 @@ class SessionManager:
 
         # Store in Redis
         pipe = self.redis.pipeline()
-        pipe.setex(_key(session_id), ACTIVE_SESSION_TTL, json.dumps(session_meta))
-        pipe.setex(
-            _key(session_id, "answers"), ACTIVE_SESSION_TTL, json.dumps(server_answers)
-        )
+        pipe.setex(_key(session_id), session_ttl, json.dumps(session_meta))
+        pipe.setex(_key(session_id, "answers"), session_ttl, json.dumps(server_answers))
         await pipe.execute()
 
         return session_id, issued_client_challenges, session_meta
@@ -388,6 +396,7 @@ class SessionManager:
         if session["status"] in (
             SessionStatus.COMPLETED.value,
             SessionStatus.CANCELLED.value,
+            SessionStatus.EXPIRED.value,
         ):
             return False
 
@@ -1043,7 +1052,9 @@ class SessionManager:
                 RATE_LIMIT_WINDOW,
             )
 
-    async def _reserve_rate_limits(self, user_id: str, session_id: str) -> None:
+    async def _reserve_rate_limits(
+        self, user_id: str, session_id: str, ttl: int = ACTIVE_SESSION_TTL
+    ) -> None:
         """Atomically reserve active-session and hourly quota in Redis."""
         eval_fn = getattr(self.redis, "eval", None)
         if not callable(eval_fn):
@@ -1053,7 +1064,7 @@ class SessionManager:
             await self._check_rate_limits(user_id)
             pipe = self.redis.pipeline()
             pipe.sadd(_rate_key(user_id, "active"), session_id)
-            pipe.expire(_rate_key(user_id, "active"), ACTIVE_SESSION_TTL)
+            pipe.expire(_rate_key(user_id, "active"), ttl)
             pipe.incr(_rate_key(user_id, "hourly"))
             pipe.expire(_rate_key(user_id, "hourly"), RATE_LIMIT_WINDOW)
             await pipe.execute()
@@ -1067,7 +1078,7 @@ class SessionManager:
             session_id,
             MAX_ACTIVE_SESSIONS_PER_USER,
             MAX_SESSIONS_PER_HOUR,
-            ACTIVE_SESSION_TTL,
+            ttl,
             RATE_LIMIT_WINDOW,
             int(time.time()),
         )
@@ -1197,11 +1208,22 @@ class SessionManager:
         return suites
 
     @staticmethod
+    def _time_budget_ms(resolved_suites: list[str], difficulty: str) -> int:
+        """30 s per suite, plus the novel-reasoning budget when Suite 10 is selected."""
+        if MULTI_ROUND_SUITE not in resolved_suites:
+            return len(resolved_suites) * 30000  # 30s per single-shot suite
+        from scripts.engine import NovelReasoningChallenges
+
+        params = NovelReasoningChallenges.DIFFICULTY_PARAMS[difficulty]
+        return params["time_budget_s"] * 1000 + len(resolved_suites) * 30000
+
+    @staticmethod
     def _remaining_active_ttl(session: dict[str, Any]) -> int:
         """Return a TTL that cannot extend the server-issued absolute expiry."""
         expires_at = datetime.fromisoformat(session["expires_at"])
         remaining = int(expires_at.timestamp() - time.time())
-        return max(1, min(ACTIVE_SESSION_TTL, remaining))
+        lifetime = _active_session_lifetime(session.get("time_budget_ms", 0))
+        return max(1, min(lifetime, remaining))
 
     async def _enforce_time_budget(self, session: dict[str, Any]) -> None:
         """Expire sessions whose authoritative wall-clock budget has elapsed."""
