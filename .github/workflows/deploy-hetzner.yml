@@ -1,0 +1,60 @@
+name: Deploy to Hetzner
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-hetzner-mettle
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy mettle-api to Hetzner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Require main branch dispatch
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Hetzner deploy must run from refs/heads/main"
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Stream verified archive to Hetzner Box 2
+        env:
+          DEPLOY_KEY: ${{ secrets.HETZNER_METTLE_DEPLOY_KEY }}
+          HOST_KEY: ${{ secrets.HETZNER_APPS_HOST_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_KEY"
+          test -n "$HOST_KEY"
+          TMPDIR_SSH="$(mktemp -d)"
+          trap 'rm -rf "$TMPDIR_SSH"' EXIT
+          chmod 700 "$TMPDIR_SSH"
+          printf '%s\n' "$DEPLOY_KEY" > "$TMPDIR_SSH/id_ed25519"
+          chmod 600 "$TMPDIR_SSH/id_ed25519"
+          printf '%s\n' "$HOST_KEY" > "$TMPDIR_SSH/known_hosts"
+          git archive --format=tar.gz "$GITHUB_SHA" | ssh \
+            -i "$TMPDIR_SSH/id_ed25519" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$TMPDIR_SSH/known_hosts" \
+            root@188.245.61.204 "$GITHUB_SHA"
+
+      - name: Verify live mettle.sh and mettle.is endpoints
+        run: |
+          set -euo pipefail
+          curl -fsS https://mettle.sh/api/health/ready
+          echo ""
+          curl -fsS https://mettle.is/api/health/ready
+          echo ""
