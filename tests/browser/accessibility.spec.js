@@ -120,6 +120,26 @@ test('guide tables keep their insets and endpoint descriptions fit', async ({ pa
   }
 });
 
+test('narrow guide keeps reference rows readable and signals offscreen code', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/guide');
+  await page.evaluate(() => document.fonts.ready);
+  for (const id of ['configuration', 'error-codes', 'mcp-integration']) {
+    const region = page.locator('#' + id + ' .table-wrap');
+    expect(await region.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+    await expect(region.getByRole('columnheader')).toHaveCount(id === 'mcp-integration' ? 2 : 3);
+    const row = region.locator('tbody tr').first();
+    expect(await row.evaluate(e => e.lastElementChild.getBoundingClientRect().top >=
+      e.firstElementChild.getBoundingClientRect().bottom)).toBe(true);
+  }
+  const snippet = page.locator('#quickstart .code-block-wrapper');
+  await expect(snippet).toHaveAttribute('data-scroll', 'Scroll →');
+  await snippet.locator('pre').evaluate(e => { e.scrollLeft = e.scrollWidth; });
+  await expect(snippet).toHaveAttribute('data-scroll', '← Scroll');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(snippet).not.toHaveAttribute('data-scroll', /Scroll/);
+});
+
 test('keyboard users can skip navigation and operate the mobile menu', async ({ page }) => {
   await page.setViewportSize({ width: 480, height: 900 });
   await page.goto('/');

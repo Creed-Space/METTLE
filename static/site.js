@@ -715,12 +715,29 @@
 
     // Copy helper for code blocks on /guide
     (function initCodeCopyButtons() {
+        function showDirection(block) {
+            var remaining = block.scrollWidth - block.clientWidth;
+            var wrapper = block.parentElement;
+            if (remaining <= 1) {
+                wrapper.removeAttribute('data-scroll');
+                return;
+            }
+            var direction = block.scrollLeft <= 1 ? 'Scroll →' :
+                block.scrollLeft >= remaining - 1 ? '← Scroll' : '← Scroll →';
+            if (wrapper.dataset.scroll !== direction) wrapper.dataset.scroll = direction;
+        }
+        var sizes = typeof ResizeObserver === 'function' && new ResizeObserver(function (entries) {
+            entries.forEach(function (entry) { showDirection(entry.target); });
+        });
         document.querySelectorAll('.code-block-new').forEach(function (block) {
             if (block.parentElement && block.parentElement.classList.contains('code-block-wrapper')) return;
             var wrapper = document.createElement('div');
             wrapper.className = 'code-block-wrapper';
             block.parentNode.insertBefore(wrapper, block);
             wrapper.appendChild(block);
+            if (sizes) sizes.observe(block);
+            block.addEventListener('scroll', function () { showDirection(block); }, { passive: true });
+            document.fonts.ready.then(function () { showDirection(block); });
 
             var btn = document.createElement('button');
             btn.type = 'button';

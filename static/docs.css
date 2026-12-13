@@ -190,6 +190,15 @@
     color: var(--ink-muted);
     user-select: none;
 }
+.code-block-wrapper[data-scroll]::after {
+    content: attr(data-scroll);
+    position: absolute;
+    right: 4.75rem;
+    top: 0;
+    font: 500 0.75rem/2.875rem var(--font-sans);
+    color: var(--accent-bright);
+    pointer-events: none;
+}
 .code-block-new {
     background: var(--inset);
     border: 1px solid var(--border-strong);
@@ -239,6 +248,7 @@
 
 /* Tables (scroll wrapper preserves native ARIA table semantics at all widths) */
 .table-wrap {
+    position: relative;
     container-type: inline-size;
     overflow-x: auto;
     margin-bottom: 1.5rem;
@@ -395,6 +405,28 @@
     .docs-content-new th, .docs-content-new td { padding: 0.75rem; }
 }
 
+/* Size the reference tables by their reading column, including beside the sidebar. */
+:is(#configuration, #error-codes, #mcp-integration) td:not(:last-child) code { overflow-wrap: normal; }
+@container (max-width: 42rem) {
+    :is(#configuration, #error-codes, #mcp-integration) thead {
+        position: absolute;
+        clip-path: inset(50%);
+    }
+    :is(#configuration, #error-codes, #mcp-integration) thead tr { display: grid; }
+    :is(#configuration, #error-codes, #mcp-integration) tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.35rem 0.75rem;
+        padding: 1rem;
+    }
+    :is(#configuration, #error-codes, #mcp-integration) tbody tr + tr { border-top: 1px solid var(--border); }
+    :is(#configuration, #error-codes, #mcp-integration) td { padding: 0; border: 0; }
+    :is(#configuration, #error-codes, #mcp-integration) td:first-child code { color: var(--ink); font-weight: 600; }
+    #configuration td:nth-child(2):has(code)::before { content: 'Default: '; }
+    #error-codes tbody tr { grid-template-columns: auto minmax(0, 1fr); }
+    #error-codes td:last-child { grid-column: 1 / -1; }
+}
+
 /* Keep the verb and path together without squeezing the description into a sliver. */
 @container (max-width: 38rem) {
     .endpoint-table tbody tr {
@@ -449,7 +481,7 @@
     .lang-tabpanel[hidden] { display: block !important; }
     .lang-tabpanel > h3 { position: static; width: auto; height: auto; clip: auto; margin: 1rem 0 0.5rem; }
     .code-block-wrapper { padding: 0; }
-    .code-block-wrapper pre::before, .copy-code-btn { display: none; }
+    .code-block-wrapper pre::before, .code-block-wrapper::after, .copy-code-btn { display: none; }
     .code-block-wrapper .code-block-new { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; }
     .code-block-new span { color: inherit; }
     .docs-content-new table { overflow-wrap: anywhere; }

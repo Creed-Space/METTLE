@@ -9,6 +9,14 @@ rendered in Swift with zero AI-generated video or images, using METTLE's
 self-hosted brand fonts (`Space Grotesk`, `Inter`, `JetBrains Mono`) and the
 Witnessed Flame SVG mark over a continuous 3D silk-wave backdrop.
 
+The website poster uses two engraved profiles around the player’s dial.
+Generate it separately without changing the film, from the repository root:
+
+```sh
+swift video/remaster-20261207/render_trailer.swift --poster-only --poster /tmp/mettle-poster.png
+cwebp -m 6 -sharp_yuv -q 81 -resize 1440 810 /tmp/mettle-poster.png -o static/mettle-explainer-poster.webp
+```
+
 The remaster pairs the Lyria 3 Pro instrumental score (opening crossfaded into
 its closing cadence) and fresh December 2026 Gemini 3.8 expressive professor
 narration (`Sadaltager`, 5 chapters, 252 spoken words, `120.000s`, vendor-neutral

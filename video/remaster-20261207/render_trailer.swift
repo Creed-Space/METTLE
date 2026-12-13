@@ -1431,6 +1431,54 @@ func renderFrame(_ ctx: CGContext, frame: Int, backdrop: SilkWaveBackdrop, asset
     ctx.restoreGState()
 }
 
+// Two readings of the same profile. Leave the centre clear for the real play control.
+func drawPoster(_ ctx: CGContext) {
+    ctx.saveGState()
+    ctx.translateBy(x: 960, y: 540)
+    ctx.scaleBy(x: 1, y: -1)
+    let ground = CGGradient(colorsSpace: colorSpace, colors: [
+        RGBA(hex: 0x132D37).cgColor, RGBA(hex: 0x060E18).cgColor
+    ] as CFArray, locations: [0, 1])!
+    ctx.drawRadialGradient(ground, startCenter: .zero, startRadius: 0,
+                           endCenter: .zero, endRadius: 990, options: .drawsAfterEndLocation)
+    for tick in 0..<60 {
+        ctx.rotate(by: .pi / 30)
+        let major = tick % 5 == 0
+        ctx.setLineWidth(major ? 4 : 2)
+        ctx.setStrokeColor(C_TEAL_HI.withAlpha(major ? 0.84 : 0.46).cgColor)
+        ctx.strokeLineSegments(between: [CGPoint(x: 0, y: -232), CGPoint(x: 0, y: major ? -201 : -218)])
+    }
+    for side in [1.0, -1.0] {
+        ctx.saveGState()
+        ctx.scaleBy(x: side, y: 1)
+        let ink = side > 0 ? C_TEAL_HI : C_SKY
+        for line in 0...40 {
+            let t = Double(line) / 40
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: -1050, y: -590 + 160*t))
+            func curve(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ x: Double, _ y: Double) {
+                path.addCurve(to: CGPoint(x: x, y: y), control1: CGPoint(x: a, y: b),
+                              control2: CGPoint(x: c, y: d))
+            }
+            curve(-712,-628, -340-370*t,-505, -363-60*t,-204)
+            curve(-366,-159, -404,-161, -375,-115)
+            curve(-351,-70, -281-110*t,-9, -286-112*t,9)
+            curve(-291-112*t,35, -362,30, -349,61)
+            curve(-332,93, -330,100, -369-65*t,116)
+            curve(-334,128, -330,147, -364-33*t,170)
+            curve(-390,189, -321-67*t,265, -416-50*t,284)
+            curve(-475,296, -626-160*t,230, -561-190*t,578)
+            ctx.addPath(path)
+            ctx.setLineWidth(line == 0 ? 6 : 3.2)
+            ctx.setStrokeColor(ink.withAlpha(line == 0 ? 1 : 0.84 * (1-t) + 0.08).cgColor)
+            ctx.strokePath()
+            ctx.translateBy(x: -16, y: 1)
+        }
+        ctx.restoreGState()
+    }
+    ctx.restoreGState()
+}
+
 // MARK: - Image Export Helpers
 
 func savePNG(_ img: CGImage, to path: String) {
@@ -1483,13 +1531,10 @@ while ai < args.count {
     ai += 1
 }
 
-if assetsDir.isEmpty {
+if assetsDir.isEmpty && !(mode == "poster-only" && !posterPath.isEmpty) {
     fputs("Usage: render_trailer --assets <dir> [--stills --out <dir> | --pipe | --poster <png>]\n", stderr)
     exit(2)
 }
-
-let assets = Assets(assetsDir: assetsDir)
-let backdrop = SilkWaveBackdrop()
 
 let bytesPerRow = W * 4
 let byteCount = bytesPerRow * H
@@ -1507,14 +1552,16 @@ ctx.setShouldSmoothFonts(true)
 ctx.interpolationQuality = .low
 
 if !posterPath.isEmpty {
-    // Crisp settled opening hero frame at t = 18.0s (headline + pillars + session callout + astrolabe settled)
-    renderFrame(ctx, frame: Int(round(18.0 * FPS)), backdrop: backdrop, assets: assets)
+    drawPoster(ctx)
     if let img = ctx.makeImage() {
         savePNG(img, to: posterPath)
         fputs("Saved poster PNG to \(posterPath)\n", stderr)
     }
     if mode == "poster-only" { exit(0) }
 }
+
+let assets = Assets(assetsDir: assetsDir)
+let backdrop = SilkWaveBackdrop()
 
 if mode == "stills" {
     let stillsDir = outDir.isEmpty ? (assetsDir + "/stills") : outDir
