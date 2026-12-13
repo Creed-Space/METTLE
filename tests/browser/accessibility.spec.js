@@ -38,6 +38,88 @@ for (const viewport of viewports) {
   }
 }
 
+test('suite disclosures keep their state across filters and printing', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/#suites');
+  const rows = page.locator('#suites-grid details');
+  await expect(rows).toHaveCount(12);
+  await rows.first().locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(rows.first().locator('.suite-insight')).toBeVisible();
+  await page.locator('[data-suite-filter="self-report"]').click();
+  await expect(rows.first()).toBeHidden();
+  await page.getByRole('button', { name: 'Expand all' }).click();
+  await expect(page.locator('.suite-slot[open]:visible')).toHaveCount(5);
+  await page.getByRole('button', { name: 'Collapse all' }).click();
+  await page.emulateMedia({ media: 'print' });
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  await expect(page.locator('.suite-slot[open]')).toHaveCount(12);
+  await expect(page.locator('.suite-insight:visible')).toHaveCount(12);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await page.emulateMedia({ media: 'screen' });
+  await page.locator('[data-suite-filter="all"]').click();
+  await expect(page.locator('.suite-slot[open]')).toHaveCount(1);
+  await expect(rows.first().locator('.suite-insight')).toBeVisible();
+});
+
+test.describe('Static reading', () => {
+  test.use({ javaScriptEnabled: false, viewport: { width: 320, height: 740 } });
+  test('the full suite index remains readable without scripts', async ({ page }) => {
+    await page.goto('/#suites');
+    await expect(page.locator('.suite-filter-bar')).toBeHidden();
+    await expect(page.locator('.suite-expand')).toBeHidden();
+    const last = page.locator('#suites-grid details').last();
+    await last.locator('summary').click();
+    await expect(last.locator('.suite-description')).toContainText('external model provider');
+    await expect(last.locator('.suite-description')).toBeVisible();
+  });
+});
+
+test('guide shortcuts reach the correct sections on a phone', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/guide');
+  const goals = page.locator('.guide-goals li > a:first-child');
+  await expect(goals).toHaveCount(3);
+  await page.locator('#getting-started').evaluate(e => e.scrollIntoView({ block: 'start', behavior: 'instant' }));
+  await page.screenshot({ path: testInfo.outputPath('guide-goals.png') });
+  for (const [i, id] of ['quickstart', 'sdk-examples', 'vcp'].entries()) {
+    await goals.nth(i).click();
+    await expect(page).toHaveURL(new RegExp('#' + id + '$'));
+    await expect(page.locator('#' + id + ' h2')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.toc-item[aria-current="location"]')).toHaveAttribute('href', '#' + id);
+  }
+  await expect(page.locator('#vcp .callout')).toContainText('12:05');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test('guide tables keep their insets and endpoint descriptions fit', async ({ page }) => {
+  await page.goto('/guide#endpoints');
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 480, 768, 769, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const issues = await page.locator('.table-wrap').evaluateAll(wraps => wraps.filter(w => {
+      const table = w.querySelector('table');
+      if (table.matches('.endpoint-table') && w.scrollWidth > w.clientWidth) return true;
+      // The rows or cells own the inset, while separators span the wrapper.
+      const box = table.getBoundingClientRect();
+      return [...table.querySelectorAll('tbody td, thead:not(.sr-only) th')].some(cell => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return [...range.getClientRects()].some(r => r.width && r.height &&
+          Math.min(r.left - box.left, box.right - r.right, r.top - box.top, box.bottom - r.bottom) < 8);
+      });
+    }).map(w => w.getAttribute('aria-label')));
+    expect(issues, 'Tables at ' + width + 'px').toEqual([]);
+    if (width === 320) {
+      const first = page.getByRole('region', { name: 'Suite information endpoints' });
+      await first.focus();
+      await expect(first).toBeFocused();
+      await expect(first.getByRole('columnheader')).toHaveCount(3);
+      await expect(first.getByRole('row').nth(1).getByRole('cell')).toHaveCount(3);
+    }
+  }
+});
+
 test('keyboard users can skip navigation and operate the mobile menu', async ({ page }) => {
   await page.setViewportSize({ width: 480, height: 900 });
   await page.goto('/');
@@ -66,6 +148,67 @@ test('reduced motion exposes content without animation loops', async ({ page }) 
   const initial = await typewriter.textContent();
   await page.waitForTimeout(1_300);
   await expect(typewriter).toHaveText(initial);
+});
+
+test('decorative combination dial keeps its casing inside the mobile hero', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  const dial = page.locator('.hero-mark');
+  const scale = dial.locator('.dial-scale');
+  await expect(dial).toHaveAttribute('aria-hidden', 'true');
+  await expect(scale).toHaveCSS('pointer-events', 'none');
+  await expect(scale).toHaveCSS('animation-name', 'none');
+  // The outer box can be square even when its inset covers the headline and links.
+  for (const width of [320, 768, 769, 1440]) {
+    await page.setViewportSize({ width, height: 740 });
+    const [insetWidth, insetHeight, diameter] = await dial.evaluate(el => {
+      const face = getComputedStyle(el, '::before');
+      return [parseFloat(face.width), parseFloat(face.height), el.getBoundingClientRect().width];
+    });
+    expect(insetHeight).toBeCloseTo(insetWidth, 0);
+    expect(insetWidth).toBeLessThanOrEqual(diameter);
+  }
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(scale).toHaveCSS('animation-name', 'dialCombination');
+  await expect(scale).toHaveCSS('animation-iteration-count', '1');
+});
+
+test('rotating text can be paused without clipping the mobile hero', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/');
+  const pause = page.getByRole('button', { name: 'Pause rotating text' });
+  await pause.click();
+  const resume = page.getByRole('button', { name: 'Resume rotating text' });
+  await expect(resume).toBeVisible();
+  await expect(page.locator('.typewriter-cursor')).toHaveCSS('animation-name', 'none');
+  await page.evaluate(() => document.fonts.ready);
+  for (const element of await page.locator('.hero-typewriter, .hero-cta a').all()) {
+    const fits = await element.evaluate(e => {
+      const r = e.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && e.scrollWidth <= e.clientWidth;
+    });
+    expect(fits).toBe(true);
+  }
+  await page.screenshot({ path: testInfo.outputPath('paused-320.png') });
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const movement = await page.locator('.typewriter-text').evaluate(text => {
+      const original = text.textContent;
+      const actions = document.querySelector('.hero-cta');
+      text.textContent = '';
+      const top = actions.getBoundingClientRect().top;
+      text.textContent = 'fast answers. consistent reasoning.';
+      const shift = actions.getBoundingClientRect().top - top;
+      text.textContent = original;
+      return shift;
+    });
+    expect(movement).toBeCloseTo(0, 1);
+  }
+  await resume.click();
+  await expect(pause).toBeVisible();
+  await expect(page.locator('.typewriter-cursor')).toHaveCSS('animation-name', 'blink');
 });
 
 test('hero entrance fades without moving on load or refresh', async ({ page }) => {

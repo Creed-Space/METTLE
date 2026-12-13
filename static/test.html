@@ -62,7 +62,7 @@
     <link rel="icon" href="/static/favicon.ico?v=993673217097" sizes="48x48">
     <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=15d73b482717">
     <link rel="manifest" href="/static/site.webmanifest">
-    <meta name="theme-color" content="#0a0a12">
+    <meta name="theme-color" content="#080f16">
 
     <!-- Critical Font Preloads -->
     <link rel="preload" as="font" type="font/woff2" href="/static/fonts/SpaceGrotesk-500.woff2?v=a0d054c4af55" crossorigin>
@@ -71,8 +71,8 @@
     <!-- Stylesheets -->
     <!-- Typography: Space Grotesk (display) + Inter (body) + JetBrains Mono -->
     <link rel="stylesheet" href="/static/fonts.css?v=f7735764d5ad">
-    <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css?v=06675447921e">
-    <link rel="stylesheet" href="/static/style.css?v=12d7aaa58f1c">
+    <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css?v=0c7449b0c7d2">
+    <link rel="stylesheet" href="/static/style.css?v=56c60d3e6add">
 </head>
 <body>
     <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -142,26 +142,30 @@
          ================================================================ -->
     <main class="verification-section" id="main-content" tabindex="-1">
         <div class="container">
-            <div>
+            <div class="screening-intro">
                 <h1 class="section-title">Quick Screening</h1>
                 <p class="section-description test-section-description">
-                    Run it live in your browser. Basic sets three timed challenges: speed math, token prediction, and instruction following. Full adds chained reasoning and consistency. A pass may earn a signed, time-limited badge. The result records how this one session went, not who or what you are. METTLE is open source under the <strong>Apache 2.0 license</strong>: free to use, modify, and deploy.
+                    The clock starts when the server sends each task. Network delay counts.
                 </p>
+                <details id="practice">
+                    <summary>Try an untimed example</summary>
+                    <p id="practice-note">Practice stays in this tab. No score or badge.</p>
+                    <p id="practice-prompt">Take the first letter of each word. Use capitals with no spaces.<strong>moss, ember, tide</strong></p>
+                    <div class="form-group">
+                        <label for="practice-answer">Practice answer</label>
+                        <div class="practice-controls">
+                            <input id="practice-answer" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="practice-note practice-prompt">
+                            <button id="practice-check" type="button" class="btn btn-secondary">Check answer</button>
+                        </div>
+                    </div>
+                    <p id="practice-feedback" role="status" aria-atomic="true"></p>
+                </details>
             </div>
 
             <!-- Start Screen -->
-            <div id="start-screen" class="screen active">
+            <p id="screening-fallback" class="section-description">Browser screening needs JavaScript. You can also <a href="/guide#self-hosted">run the test locally</a>.</p>
+            <div id="start-screen" class="screen">
                 <div class="card panel">
-                    <h2>Take the Acid Test</h2>
-                    <p>This quick screening is separate from the twelve experimental suites. Basic gives two to three seconds per challenge and needs all three correct within the limit. Full gives one second or less per challenge and needs at least four of five. The server starts each clock when it sends the challenge, so network delay counts.</p>
-                    <p class="screening-note">Your answers, timings, and result are kept on the METTLE server for a limited time, then deleted. You can stop at any time; an unfinished session expires on its own. A badge you copy stays usable until it expires unless it is revoked; deleting server records does not recall it. <a href="https://github.com/Creed-Space/METTLE/blob/main/docs/PRIVACY_RETENTION.md" target="_blank" rel="noopener noreferrer" aria-label="Data and retention details (opens in new tab)">Data and retention details</a></p>
-
-                    <div class="form-group">
-                        <label for="entity-id">Entity ID (optional)</label>
-                        <input type="text" id="entity-id" placeholder="my-agent-001" maxlength="128" autocomplete="off" spellcheck="false" aria-describedby="entity-id-hint">
-                        <p class="form-hint" id="entity-id-hint">A label you choose. It is saved with this session, stored with your IP address for abuse checks, and copied into your result and any badge as your own claim; METTLE does not verify it.</p>
-                    </div>
-
                     <div class="form-group">
                         <label id="difficulty-label" for="difficulty">Difficulty</label>
                         <select id="difficulty">
@@ -174,29 +178,40 @@
                                     <span class="difficulty-card-title">Basic</span>
                                     <span class="difficulty-card-tier">Bronze</span>
                                 </span>
-                                <span class="difficulty-card-meta">3 challenges &middot; 2 to 3s &middot; 3 of 3</span>
+                                <span class="difficulty-card-meta">2 to 3s each</span>
+                                <span class="difficulty-card-score">Pass 3 of 3</span>
                             </button>
                             <button type="button" class="difficulty-card" data-difficulty="full" aria-pressed="false">
                                 <span class="difficulty-card-head">
                                     <span class="difficulty-card-title">Full</span>
                                     <span class="difficulty-card-tier">Silver</span>
                                 </span>
-                                <span class="difficulty-card-meta">5 challenges &middot; 1s or less &middot; 4 of 5</span>
+                                <span class="difficulty-card-meta">1s or less each</span>
+                                <span class="difficulty-card-score">Pass 4 of 5</span>
                             </button>
                         </div>
+                        <p class="form-hint">Basic: math, prediction and instructions. Full adds reasoning chains and consistency checks.</p>
                     </div>
 
+                    <div class="form-group">
+                        <label for="entity-id">Entity ID (optional)</label>
+                        <input type="text" id="entity-id" placeholder="my-agent-001" maxlength="128" autocomplete="off" spellcheck="false" aria-describedby="entity-id-hint">
+                        <p class="form-hint" id="entity-id-hint">We log this label with your IP to check for abuse. It appears unverified on results and badges.</p>
+                    </div>
+                    <p class="screening-note">Stop anytime. We keep answers, timings and results temporarily. Badges work until expiry or revocation. <a href="https://github.com/Creed-Space/METTLE/blob/main/docs/PRIVACY_RETENTION.md" target="_blank" rel="noopener noreferrer" aria-label="Data and retention details (opens in new tab)">Data and retention details</a></p>
                     <button id="start-btn" type="button" class="btn btn-primary btn-block">Start Screening</button>
                 </div>
             </div>
 
             <!-- Challenge Screen -->
             <div id="challenge-screen" class="screen">
-                <div class="progress-bar" id="progress-bar" role="progressbar" aria-label="Challenge progress" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0">
-                    <div class="progress-fill" id="progress-fill"></div>
-                </div>
                 <div class="progress-text">
-                    <span id="progress-text">Challenge 1 of 3</span>
+                    <div>
+                        <span id="progress-text">Challenge 1 of 3</span>
+                        <div class="progress-bar" id="progress-bar" role="progressbar" aria-label="Challenge progress" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0">
+                            <div class="progress-fill" id="progress-fill"></div>
+                        </div>
+                    </div>
                     <span id="timer" class="timer" aria-live="off">2.5s</span>
                 </div>
                 <div class="timer-track" aria-hidden="true">
@@ -208,14 +223,14 @@
                     <div class="challenge-prompt" id="challenge-prompt">
                         Calculate: 47 + 83
                     </div>
-                    <div class="time-limit" id="time-limit">Time limit: 2.5s</div>
+                    <div class="time-limit" id="time-limit" aria-live="polite">Time limit: 2.5s</div>
 
                     <div class="form-group">
                         <div class="answer-label-row">
                             <label for="answer-input">Your Answer</label>
                             <span class="answer-kbd-hint" aria-hidden="true"><kbd>Enter</kbd> to submit</span>
                         </div>
-                        <input type="text" id="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="challenge-prompt time-limit">
+                        <input type="text" id="answer-input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="progress-text challenge-prompt time-limit">
                     </div>
 
                     <button id="submit-btn" type="button" class="btn btn-primary btn-block">Submit Answer</button>
@@ -249,19 +264,18 @@
                         </div>
                     </div>
 
+                    <div id="results-detail" class="results-detail"></div>
                     <div id="badge-container" class="badge-container hidden">
                         <div class="badge-header">
                             <span>Signed Badge</span>
                             <span class="badge-header-meta">HS256 JWT &middot; Issuer-checked</span>
                         </div>
                         <p class="badge-label">Your signed badge. It states that this session passed, at what tier, and repeats any Entity ID you entered, unverified. It carries its own expiry time. Keep it out of URLs and logs. A service that relies on it should check it with the METTLE server.</p>
-                        <div class="badge" id="badge"></div>
+                        <div class="badge" id="badge" tabindex="0" role="region" aria-label="Signed badge token"></div>
                         <div class="badge-actions">
                             <button id="copy-badge-btn" type="button" class="btn btn-secondary btn-copy-badge">Copy Badge</button>
                         </div>
                     </div>
-
-                    <div id="results-detail" class="results-detail"></div>
 
                     <p class="result-note">If METTLE keeps rejecting you, or its results look systematically wrong, you can file a <a href="https://github.com/Creed-Space/METTLE/issues/new?template=protocol-appeal.yml" target="_blank" rel="noopener noreferrer" aria-label="protocol appeal (opens in new tab)">protocol appeal</a>. Appeals are public, so leave out badges, tokens, and answers.</p>
                     <button id="restart-btn" type="button" class="btn btn-secondary btn-block">Start Over</button>
@@ -295,7 +309,7 @@
                     <div>
                         <p class="footer-title">METTLE</p>
                         <p class="footer-tagline"><strong>Machine Evaluation Through Turing-inverse Logic Examination</strong></p>
-                        <p class="footer-mission">An experimental reverse CAPTCHA. Each result describes one session.</p>
+                        <p class="footer-mission">An experimental reverse CAPTCHA.</p>
                     </div>
                 </div>
 
@@ -343,8 +357,8 @@
         </div>
     </footer>
 
-    <script src="/static/app.js?v=d3da0387dae4" defer></script>
-    <script src="/static/webmcp.js?v=b53ee0a3e9bc" defer></script>
-    <script src="/static/site.js?v=ffe7f7f30f36" defer></script>
+    <script src="/static/app.js?v=9c32f792cfdc" defer></script>
+    <script src="/static/webmcp.js?v=3dd6165475f7" defer></script>
+    <script src="/static/site.js?v=11c0b822556e" defer></script>
 </body>
 </html>

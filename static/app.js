@@ -170,6 +170,7 @@ function startTimer(timeLimitMs) {
 
         if (remaining <= 0) {
             stopTimer();
+            elements.timeLimit.textContent = 'Over the limit. Submit to record a miss and continue.';
             return;
         }
 
@@ -206,6 +207,7 @@ function updateProgress() {
         state.totalChallenges,
     );
     elements.progressText.textContent = `Challenge ${visibleChallenge} of ${state.totalChallenges}`;
+    elements.progressBar.style.setProperty('--total', state.totalChallenges);
     elements.progressBar.setAttribute('aria-valuemax', String(state.totalChallenges));
     elements.progressBar.setAttribute('aria-valuenow', String(state.completedChallenges));
 }
@@ -225,9 +227,11 @@ function displayChallenge(challenge, previousFeedback = null) {
     const seconds = (challenge.time_limit_ms / 1000).toFixed(1);
     elements.timeLimit.textContent = `Time limit: ${seconds}s`;
 
-    // Clear input and focus without dragging the timer HUD off the top of the viewport
+    // Start every timed task in view, without spending its budget on a smooth scroll.
     elements.answerInput.value = '';
+    window.scrollTo({ top: 0, behavior: 'instant' });
     elements.answerInput.focus({ preventScroll: true });
+    elements.answerInput.scrollIntoView({ block: 'nearest', behavior: 'instant' });
 
     if (previousFeedback) {
         showFeedback(previousFeedback.passed, previousFeedback.message);
@@ -425,6 +429,7 @@ function showError(phase, error) {
 // Event Handlers
 async function handleStart() {
     if (elements.startBtn.disabled) return;
+    document.getElementById('practice').open = false;
     resultPending = false;
     state.sessionId = null;
     state.sessionToken = null;
@@ -447,7 +452,6 @@ async function handleStart() {
 
         updateProgress();
         showScreen('challenge');
-        window.scrollTo({ top: 0, behavior: 'auto' });
         displayChallenge(data.current_challenge);
 
     } catch (error) {
@@ -462,6 +466,13 @@ async function handleSubmit() {
     if (!state.currentChallenge || !state.sessionId || elements.submitBtn.disabled) return;
 
     const answer = elements.answerInput.value;
+    if (Array.from(answer).length > 1024) {
+        showFeedback(false, 'Shorten your answer to 1,024 characters or fewer.');
+        elements.answerInput.focus();
+        return;
+    }
+    // Restart replaces the state object. Late responses belong to the old run.
+    const run = state;
 
     elements.submitBtn.disabled = true;
     elements.submitBtn.classList.add('loading');
@@ -474,6 +485,7 @@ async function handleSubmit() {
             challenge_id: state.currentChallenge.id,
             answer,
         });
+        if (state !== run) return;
 
         const result = data.result;
         // A pass needs a correct answer within the limit. An expired challenge
@@ -500,9 +512,9 @@ async function handleSubmit() {
         }
 
     } catch (error) {
-        showError('answer', error);
+        if (state === run) showError('answer', error);
     } finally {
-        if (!advanced) {
+        if (state === run && !advanced) {
             elements.submitBtn.disabled = false;
             elements.submitBtn.classList.remove('loading');
         }
@@ -511,22 +523,29 @@ async function handleSubmit() {
 
 async function handleRetryResult() {
     if (!resultPending || elements.retryResultBtn.disabled) return;
+    const run = state;
     elements.retryResultBtn.disabled = true;
     elements.retryResultBtn.classList.add('loading');
     elements.errorRestartBtn.disabled = true;
     try {
-        displayResult(await apiCall(`/session/${state.sessionId}/result`));
+        const result = await apiCall(`/session/${run.sessionId}/result`);
+        if (state === run) displayResult(result);
     } catch (error) {
+        if (state !== run) return;
         // Retrying cannot recover a session that is gone or no longer this page's.
         if (error instanceof Error && [401, 403, 404].includes(error.status)) {
             resultPending = false;
         }
         showError('result', error);
     } finally {
-        elements.retryResultBtn.disabled = false;
-        elements.retryResultBtn.classList.remove('loading');
-        elements.errorRestartBtn.disabled = false;
+        if (state === run) resetResultButtons();
     }
+}
+
+function resetResultButtons() {
+    elements.retryResultBtn.disabled = false;
+    elements.retryResultBtn.classList.remove('loading');
+    elements.errorRestartBtn.disabled = false;
 }
 
 function handleRestart() {
@@ -537,7 +556,7 @@ function handleRestart() {
         badgeCopyTimer = null;
     }
     elements.retryResultBtn.classList.add('hidden');
-    elements.retryResultBtn.classList.remove('loading');
+    resetResultButtons();
     // Reset state
     state = {
         sessionId: null,
@@ -580,6 +599,38 @@ function handleRestart() {
 
 // Event Listeners: only bind if verification UI is present on this page
 if (elements.startBtn) {
+    // The example never creates a session or shares input with the timed screening.
+    const practice = document.getElementById('practice');
+    const example = document.getElementById('practice-answer');
+    const explanation = document.getElementById('practice-feedback');
+    function checkExample() {
+        const answer = example.value;
+        explanation.textContent = answer === 'MET'
+            ? 'Correct. M for moss, E for ember, T for tide.'
+            : answer.toUpperCase().replace(/\s/g, '') === 'MET'
+                ? 'You have the right letters. Try capitals with no spaces.'
+                : 'Try again. Start with M for moss, then add the initials of ember and tide.';
+        if (answer !== 'MET') {
+            example.focus();
+            example.select();
+        }
+    }
+    document.getElementById('practice-check').addEventListener('click', checkExample);
+    example.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && !event.repeat && !event.isComposing) checkExample();
+    });
+    example.addEventListener('input', () => { explanation.textContent = ''; });
+    practice.addEventListener('toggle', () => {
+        if (practice.open) {
+            if (practice.getBoundingClientRect().bottom > window.innerHeight) {
+                practice.querySelector('summary').scrollIntoView({ block: 'start', behavior: 'instant' });
+            }
+            return;
+        }
+        example.value = '';
+        explanation.textContent = '';
+    });
+
     elements.startBtn.addEventListener('click', handleStart);
     elements.submitBtn.addEventListener('click', handleSubmit);
     elements.restartBtn.addEventListener('click', handleRestart);
@@ -609,6 +660,7 @@ if (elements.startBtn) {
 
     if (elements.copyBadgeBtn) {
         elements.copyBadgeBtn.addEventListener('click', async () => {
+            const run = state;
             const token = elements.badge.textContent || '';
             if (!token) return;
             try {
@@ -617,12 +669,14 @@ if (elements.startBtn) {
                 } else {
                     await navigator.clipboard.writeText(token);
                 }
+                if (state !== run) return;
                 elements.copyBadgeBtn.textContent = 'Copied';
                 elements.copyBadgeBtn.classList.add('copied');
                 if (typeof window.mettleAnnounce === 'function') {
                     window.mettleAnnounce('Signed badge copied to clipboard');
                 }
             } catch {
+                if (state !== run) return;
                 elements.copyBadgeBtn.textContent = 'Copy failed';
                 elements.copyBadgeBtn.classList.remove('copied');
                 if (typeof window.mettleAnnounce === 'function') {
@@ -640,18 +694,19 @@ if (elements.startBtn) {
 
     // Allow Enter key to submit answer
     elements.answerInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !elements.submitBtn.disabled) {
+        if (e.key === 'Enter' && !e.repeat && !e.isComposing && !elements.submitBtn.disabled) {
             handleSubmit();
         }
     });
 
     // Allow Enter on start screen
     elements.entityId.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
+        if (e.key === 'Enter' && !e.repeat && !e.isComposing) {
             handleStart();
         }
     });
 
     // Initialize
+    document.getElementById('screening-fallback').hidden = true;
     showScreen('start');
 }

@@ -13,7 +13,11 @@ The remaster pairs the Lyria 3 Pro instrumental score (opening crossfaded into
 its closing cadence) and fresh December 2026 Gemini 3.8 expressive professor
 narration (`Sadaltager`, 5 chapters, 252 spoken words, `120.000s`, vendor-neutral
 provider copy) with 37 measured MAI-Transcribe 2 captions in
-`static/mettle-explainer.vtt` and `static/index.html`. Frames are rendered in
+`static/mettle-explainer.vtt` and a transcript in `static/index.html`.
+The [caption timing receipt](remaster-20261207/caption-timing.json) records
+three revised phrase breaks aligned to the final mix. The spoken words,
+outer cue boundaries for each pair and 37-cue count are unchanged.
+Frames are rendered in
 isolated single-threaded OS shards to avoid CoreGraphics rasterizer contention
 and encoded with 2-pass Rec.709 VBR H.264 (`-movflags +faststart`). The earlier
 October 2026 remaster recipe and provenance remain archived under

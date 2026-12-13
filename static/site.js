@@ -7,6 +7,8 @@
 (function () {
     'use strict';
 
+    document.documentElement.classList.add('js-site');
+
     var liveRegion = null;
     function announce(message) {
         if (!message) return;
@@ -144,11 +146,13 @@
             if (e.key === 'Escape' && !nav.hidden) closeMenu(true);
         });
 
-        document.addEventListener('click', function (e) {
+        function closeOutside(e) {
             if (!nav.hidden && header && !header.contains(e.target)) {
                 closeMenu(false);
             }
-        });
+        }
+        document.addEventListener('click', closeOutside);
+        document.addEventListener('focusin', closeOutside);
 
         var desktopMq = window.matchMedia('(min-width: 769px)');
         if (desktopMq && typeof desktopMq.addEventListener === 'function') {
@@ -207,8 +211,8 @@
         var lines = [
             'an inverse Turing test',
             'fast answers. consistent reasoning.',
-            '12 suites \u00b7 30+ challenge types \u00b7 selected or generated per session',
-            'pass the test. earn a signed badge.',
+            '12 suites \u00b7 30+ challenge types',
+            'a pass can earn a signed badge.',
         ];
 
         textEl.textContent = lines[0];
@@ -222,6 +226,7 @@
         var timerId = null;
         var inViewport = true;
         var pausedByUser = false;
+        var pause = container.querySelector('button');
 
         function schedule(delay) {
             if (timerId !== null) window.clearTimeout(timerId);
@@ -264,16 +269,20 @@
             }
         }
 
-        container.addEventListener('mouseenter', function () {
-            pausedByUser = true;
-            if (timerId !== null) {
+        pause.hidden = false;
+        pause.addEventListener('click', function () {
+            pausedByUser = !pausedByUser;
+            pause.setAttribute('aria-label', pausedByUser ? 'Resume rotating text' : 'Pause rotating text');
+            container.classList.toggle('is-paused', pausedByUser);
+            if (pausedByUser) {
                 window.clearTimeout(timerId);
                 timerId = null;
+                textEl.textContent = lines[lineIndex];
+                charIndex = lines[lineIndex].length;
+                isDeleting = true;
+            } else {
+                maybeResume();
             }
-        });
-        container.addEventListener('mouseleave', function () {
-            pausedByUser = false;
-            maybeResume();
         });
 
         document.addEventListener('visibilitychange', function () {
@@ -298,20 +307,56 @@
             visObserver.observe(container);
         }
 
-        schedule(2400);
+        // Keep the opening phrase steady until the dial has settled.
+        schedule(4800);
     })();
 
-    // Interactive suite eligibility filter with clean odd-count grid layout and live status
+    // Open the transcript when following its link, even if it was closed by hand.
+    var transcript = document.getElementById('transcript');
+    if (transcript) {
+        if (location.hash === '#transcript') transcript.open = true;
+        document.querySelector('.transcript-jump').addEventListener('click', function () {
+            transcript.open = true;
+        });
+    }
+
+    // Native disclosures stay readable with scripting off. Filtering preserves open rows.
     (function initSuiteFilter() {
-        var grid = document.getElementById('suites-grid');
+        var expand = document.querySelector('.suite-expand');
         var statusEl = document.getElementById('suite-filter-status');
         var buttons = document.querySelectorAll('[data-suite-filter]');
-        var slots = document.querySelectorAll('.suite-slot[data-suite-category]');
-        if (!buttons.length || !slots.length) return;
+        var slots = Array.from(document.querySelectorAll('.suite-slot[data-suite-category]'));
+        if (!buttons.length || !slots.length || !expand) return;
+
+        function allExpanded() {
+            return slots.every(function (slot) { return slot.hidden || slot.open; });
+        }
+
+        function syncExpand() {
+            expand.textContent = allExpanded() ? 'Collapse all' : 'Expand all';
+        }
+
+        expand.hidden = false;
+        expand.addEventListener('click', function () {
+            var open = !allExpanded();
+            slots.forEach(function (slot) { if (!slot.hidden) slot.open = open; });
+            syncExpand();
+        });
+        slots.forEach(function (slot) { slot.addEventListener('toggle', syncExpand); });
+        syncExpand();
+
+        var closedBeforePrint = [];
+        window.addEventListener('beforeprint', function () {
+            closedBeforePrint = Array.from(document.querySelectorAll('main details:not([open])'));
+            closedBeforePrint.forEach(function (item) { item.open = true; });
+        });
+        window.addEventListener('afterprint', function () {
+            closedBeforePrint.forEach(function (item) { item.open = false; });
+        });
 
         var filterLabels = {
             all: 'Showing all 12 experimental suites',
-            eligible: 'Showing 6 tier-eligible suites (Suites 1 through 5 for Bronze; Suite 10 multi-round)',
+            eligible: 'Showing 6 eligible suites. Suites 1 through 5 earn Bronze. Suite 10 cannot raise the current tier.',
             'self-report': 'Showing 5 self-report suites (not credential-eligible under current policy)',
             supplemental: 'Showing 1 supplemental opt-in suite (Suite 12: LLM-Dynamic)',
         };
@@ -319,7 +364,6 @@
         buttons.forEach(function (btn) {
             btn.addEventListener('click', function () {
                 var filter = btn.getAttribute('data-suite-filter') || 'all';
-                var visible = [];
                 buttons.forEach(function (other) {
                     var active = other === btn;
                     other.classList.toggle('is-active', active);
@@ -328,17 +372,9 @@
                 slots.forEach(function (slot) {
                     var show = filter === 'all' || slot.getAttribute('data-suite-category') === filter;
                     slot.hidden = !show;
-                    slot.classList.remove('is-span-full');
-                    if (show) visible.push(slot);
                 });
-                if (grid) {
-                    grid.classList.toggle('hairline-grid--single', visible.length === 1);
-                }
-                if (visible.length > 1 && visible.length % 2 === 1) {
-                    visible[visible.length - 1].classList.add('is-span-full');
-                }
-                var label = filterLabels[filter] || ('Showing ' + visible.length + ' suites');
-                if (statusEl) statusEl.textContent = label;
+                syncExpand();
+                if (statusEl) statusEl.textContent = filterLabels[filter];
             });
         });
     })();
@@ -406,27 +442,22 @@
         var mobileCurrent = document.getElementById('toc-mobile-current');
         if (!tocItems.length) return;
 
-        var sectionIds = [];
-        tocItems.forEach(function (item) {
-            var href = item.getAttribute('href');
-            if (href && href.charAt(0) === '#') sectionIds.push(href.slice(1));
-        });
-        if (!sectionIds.length) return;
+        var sections = document.querySelectorAll('.docs-section[id]');
+        if (!sections.length) return;
 
         var lastCurrent = null;
         var ticking = false;
         function updateActive() {
             ticking = false;
-            var current = sectionIds[0];
-            for (var i = sectionIds.length - 1; i >= 0; i--) {
-                var el = document.getElementById(sectionIds[i]);
-                if (el && el.getBoundingClientRect().top <= 160) {
-                    current = sectionIds[i];
+            var current = sections[0].id;
+            for (var i = sections.length - 1; i >= 0; i--) {
+                if (sections[i].getBoundingClientRect().top <= 160) {
+                    current = sections[i].id;
                     break;
                 }
             }
-            if ((window.innerHeight + window.scrollY) >= (document.body.scrollHeight - 240)) {
-                current = sectionIds[sectionIds.length - 1];
+            if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 1) {
+                current = sections[sections.length - 1].id;
             }
             if (current === lastCurrent) return;
             lastCurrent = current;
@@ -444,7 +475,7 @@
                         var itemRect = item.getBoundingClientRect();
                         var boxRect = tocSidebar.getBoundingClientRect();
                         if (itemRect.top < boxRect.top + 16 || itemRect.bottom > boxRect.bottom - 16) {
-                            item.scrollIntoView({ block: 'nearest' });
+                            tocSidebar.scrollTop += itemRect.top - boxRect.top - 24;
                         }
                     }
                 } else {
@@ -546,6 +577,7 @@
             for (var i = 0; i < panes.length; i++) {
                 if (panes[i].id === hash) {
                     selectPane(i, false);
+                    tablist.scrollIntoView({ block: 'start', behavior: 'instant' });
                     return;
                 }
             }
@@ -631,6 +663,9 @@
 
         btn.addEventListener('click', function () {
             var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            var toggle = document.getElementById('toc-mobile-toggle');
+            var target = toggle && toggle.offsetWidth ? toggle : document.querySelector('.toc-item');
+            if (target) target.focus({ preventScroll: true });
             window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
         });
     })();

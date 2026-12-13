@@ -19,7 +19,17 @@
           "static/*.html"
         ],
         "reason": "Space Grotesk is an established self-hosted METTLE brand display face (mirrors static/fonts.css)."
+      },
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "static/docs.html"
+        ],
+        "createdAt": "2026-12-13T04:39:13.335Z",
+        "reason": "Agent review: all ten table-wrap regions put spacing on cells or rows so separators can reach the border. Chrome, Firefox and WebKit measured at least 10.7px of content inset at five widths. Wrapper padding would double the inset."
       }
-    ]
+    ],
+    "ignoreRules": []
   }
 }

@@ -1,0 +1,80 @@
+{
+  "media": "static/mettle-explainer.mp4",
+  "media_sha256": "c30105706e02796959ad1971fefc688c6c17eca230776243eef31fb6db86cd6d",
+  "duration_ms": 120000,
+  "aac_packets_sha256": "385fa2d7d525949d3a5773a0025bd2e35365f594ff49ceef4e7fc239007b42aa",
+  "original_vtt_sha256": "f9bb1e0e065992e6ec50db8de799e108a5fd8058481a75dd6f73eba7e25d0363",
+  "updated_vtt_sha256": "ca0f3e2934348e296d5fcead73d31787de110c150a8155b184861a0ba809904c",
+  "source": "December 2026 MAI-Transcribe 2 track. Retain each pair’s outer edges and all original words.",
+  "alignment": "whisper.cpp base.en, -ng -t 2 -dtw base.en -ojf -l en, applied to mono 16 kHz PCM excerpts from audio stream 0. Use returned token offsets, not DTW scores. Offsets below are milliseconds on the untrimmed film timeline.",
+  "model_sha256": "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002",
+  "resegmented": [
+    {
+      "cues": [
+        1,
+        2
+      ],
+      "excerpt_ms": [
+        0,
+        10800
+      ],
+      "wav_sha256": "2fe7bf9c883ac316ceb860f804fe50680157a2170846eb68d9a2873ef356ce0f",
+      "split_ms": 1890,
+      "adjacent_tokens_ms": {
+        "box": [
+          1620,
+          1890
+        ],
+        "has": [
+          1890,
+          2160
+        ]
+      }
+    },
+    {
+      "cues": [
+        12,
+        13
+      ],
+      "excerpt_ms": [
+        30800,
+        41950
+      ],
+      "wav_sha256": "a7c80e17246e87d2977e94ce019a0fd068a0cb80313692cff4e961cda88ba5ea",
+      "split_ms": 36360,
+      "adjacent_tokens_ms": {
+        "keeping": [
+          36000,
+          36360
+        ],
+        "expected": [
+          36360,
+          36900
+        ]
+      },
+      "position": "line:4% on both phrases keeps the grid labels clear when player controls are visible."
+    },
+    {
+      "cues": [
+        24,
+        25
+      ],
+      "excerpt_ms": [
+        71250,
+        82100
+      ],
+      "wav_sha256": "bba628b84d342676b5e5cb4361c96fc631c403b066cd76a89d4fa5561a305d5d",
+      "split_ms": 73190,
+      "adjacent_tokens_ms": {
+        "question": [
+          72590,
+          73190
+        ],
+        "distinct": [
+          73190,
+          73760
+        ]
+      }
+    }
+  ]
+}

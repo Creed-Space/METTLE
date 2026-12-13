@@ -20,6 +20,10 @@ test('accepted explainer plays, seeks and loads measured captions', async ({ pag
     v.textTracks[0].mode = 'showing';
   });
   await expect.poll(() => video.evaluate(v => v.textTracks[0].cues?.length || 0)).toBe(37);
+  const flashes = await video.evaluate(v => Array.from(v.textTracks[0].cues)
+    .filter(cue => cue.endTime - cue.startTime < 1)
+    .map(cue => cue.text));
+  expect(flashes).toEqual([]);
   const seeks = [];
   for (const time of [45.5, 114.0]) {
     await video.evaluate((v, seconds) => new Promise((resolve, reject) => {
@@ -44,6 +48,14 @@ test('accepted explainer plays, seeks and loads measured captions', async ({ pag
   await expect.poll(() => video.evaluate(v => v.currentTime), { timeout: 10_000 }).toBeGreaterThan(114.8);
   await video.screenshot({ path: testInfo.outputPath('video-mobile-playing.png') });
   await video.evaluate(v => v.pause());
+  for (const [time, phrase] of [
+    [3.9, 'prove we are human.'], [35.8, 'research suites while keeping'],
+    [38.6, 'on the server.'], [75.6, 'measured response matters.'],
+  ]) {
+    await video.evaluate((v, t) => { v.currentTime = t; }, time);
+    await expect.poll(() => video.evaluate(v => v.textTracks[0].activeCues?.[0]?.text)).toContain(phrase);
+    await video.screenshot({ path: testInfo.outputPath(`caption-${time}.png`) });
+  }
   const evidence = { metadata, playbackAdvanced: true, captions: 37, seeks, mediaError: null };
   fs.writeFileSync(testInfo.outputPath('video-playback.json'), JSON.stringify(evidence, null, 2));
   await testInfo.attach('video-playback', {

@@ -1,13 +1,12 @@
 WEBVTT
 
 1
-00:00:00.630 --> 00:00:03.610
-For decades, a checkbox has
-asked us to prove we are
+00:00:00.630 --> 00:00:01.890
+For decades, a checkbox
 
 2
-00:00:03.750 --> 00:00:04.070
-human.
+00:00:01.890 --> 00:00:04.070
+has asked us to prove we are human.
 
 3
 00:00:04.630 --> 00:00:08.750
@@ -51,13 +50,12 @@ The separate authenticated API
 organises challenges into twelve
 
 12
-00:00:34.800 --> 00:00:38.420
+00:00:34.800 --> 00:00:36.360 line:4%
 research suites while keeping
-expected answers and timing on the
 
 13
-00:00:38.520 --> 00:00:38.779
-server.
+00:00:36.360 --> 00:00:38.779 line:4%
+expected answers and timing on the server.
 
 14
 00:00:39.520 --> 00:00:41.760
@@ -105,13 +103,13 @@ suite range that passed
 rather than certifying any suite name.
 
 24
-00:01:11.520 --> 00:01:15.160
+00:01:11.520 --> 00:01:13.190
 Keeping the research question
-distinct from the measured response
 
 25
-00:01:15.440 --> 00:01:15.819
-matters.
+00:01:13.190 --> 00:01:15.819
+distinct from the
+measured response matters.
 
 26
 00:01:16.480 --> 00:01:19.019

@@ -148,6 +148,7 @@
           },
           entity_id: {
             type: 'string',
+            maxLength: 128,
             description: 'Optional self-asserted label for the entity taking the test (up to 128 characters). Copied into any badge and stored with the caller IP address for abuse checks; METTLE does not verify it.'
           }
         },
@@ -204,6 +205,7 @@
           },
           answer: {
             type: 'string',
+            maxLength: 1024,
             description: 'Your answer as plain text, in the exact format the challenge prompt asks for'
           }
         },
@@ -220,6 +222,9 @@
         if (typeof params.answer === 'undefined' || params.answer === null) {
           return errorResult('answer is required');
         }
+        if (Array.from(String(params.answer)).length > 1024) {
+          return errorResult('Shorten your answer to 1,024 characters or fewer.');
+        }
 
         try {
           var data = await postJSON('/api/session/answer', {
@@ -233,6 +238,7 @@
           if (data.result) {
             result.result = {
               passed: data.result.passed,
+              time_ok: Boolean(data.result.details && data.result.details.time_ok),
               response_time_ms: data.result.response_time_ms
             };
           }
