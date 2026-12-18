@@ -857,7 +857,11 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
 
         raise ValueError("Unknown MCP tool")
     except Exception as exc:
-        return failure(name, exc)
+        raw_sid = arguments.get("session_id") if isinstance(arguments, dict) else None
+        safe_sid = raw_sid if isinstance(raw_sid, str) and _ID_RE.fullmatch(raw_sid) else None
+        raw_profile = arguments.get("profile") if isinstance(arguments, dict) else None
+        safe_profile = raw_profile if raw_profile in {"quick", "authenticated"} else None
+        return failure(name, exc, session_id=safe_sid, profile=safe_profile)
 
 
 async def _handle_list_tools(

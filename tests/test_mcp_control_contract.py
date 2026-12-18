@@ -394,3 +394,68 @@ async def test_authenticated_single_and_multi_round_mcp_journeys_reach_real_rout
                         {"session_id": novel_id, "include_vcp": False},
                     )
                     assert _assert_valid(novel_result)["outcome"] == "succeeded"
+
+
+@pytest.mark.asyncio
+async def test_failure_emits_bounded_structured_recovery_actions_without_reflecting_invalid_ids():
+    # Missing quick vault capability -> start a new quick session
+    missing_cap = await mcp_server.call_tool(
+        "mettle_get_result", {"session_id": "ses_missing"}
+    )
+    cap_env = _assert_valid(missing_cap)
+    assert cap_env["error"]["code"] == "capability_unavailable"
+    assert cap_env["error"]["retry"] == "start_new_resource"
+    assert [a["operation"] for a in cap_env["actions"]] == ["mettle_start_session"]
+
+    # State conflict on valid session_id -> inspect session before retrying
+    request = httpx.Request("POST", "https://mettle.sh/api/mettle/sessions/ses_a/verify")
+    conflict = httpx.HTTPStatusError(
+        "conflict", request=request, response=httpx.Response(409, request=request)
+    )
+    with patch.object(mcp_server, "api_call", AsyncMock(side_effect=conflict)):
+        conflict_res = await mcp_server.call_tool(
+            "mettle_verify_suite",
+            {"session_id": "ses_a", "suite": "native", "answers": {}},
+        )
+    conflict_env = _assert_valid(conflict_res)
+    assert conflict_env["error"]["retry"] == "refresh_then_retry"
+    assert conflict_env["actions"] == [
+        {
+            "operation": "mettle_get_session",
+            "title": "Inspect the current session before retrying",
+            "mutation": False,
+            "idempotent": True,
+            "arguments": {"session_id": "ses_a", "profile": "authenticated"},
+        }
+    ]
+
+    # Invalid / injection-shaped session_id must NEVER be echoed in recovery actions
+    bad_res = await mcp_server.call_tool(
+        "mettle_verify_suite",
+        {"session_id": "../secret_leak", "suite": "native", "answers": {}},
+    )
+    bad_env = _assert_valid(bad_res)
+    assert bad_env["actions"] == []
+    assert "secret_leak" not in json.dumps(bad_env)
+
+
+def test_multi_round_session_actions_advertise_round_feedback_after_round_one():
+    from mettle.mcp_contract import session_actions
+
+    actions = session_actions(
+        {
+            "session_id": "ses_novel",
+            "profile": "authenticated",
+            "status": "in_progress",
+            "terminal": False,
+            "suites": ["novel-reasoning"],
+            "suites_completed": [],
+            "current_round": 1,
+        }
+    )
+    assert actions[0]["operation"] == "mettle_submit_round"
+    assert actions[0]["arguments"] == {"session_id": "ses_novel", "round_num": 2}
+    assert actions[1]["operation"] == "mettle_get_round_feedback"
+    assert actions[1]["arguments"] == {"session_id": "ses_novel", "round_num": 1}
+    assert actions[1]["mutation"] is False
+    assert actions[1]["idempotent"] is True

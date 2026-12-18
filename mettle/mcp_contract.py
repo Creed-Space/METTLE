@@ -266,7 +266,80 @@ def _ambiguous_mutation_retry(operation: str, retry: str) -> str:
     return retry
 
 
-def failure(operation: str, exc: BaseException) -> ToolResponse:
+_QUICK_OPERATIONS = {
+    "mettle_start_session",
+    "mettle_answer_challenge",
+    "mettle_get_result",
+}
+_AUTHENTICATED_OPERATIONS = {
+    "mettle_list_suites",
+    "mettle_start_v2_session",
+    "mettle_verify_suite",
+    "mettle_get_v2_result",
+    "mettle_cancel_session",
+    "mettle_submit_round",
+    "mettle_get_round_feedback",
+}
+
+
+def _infer_profile(operation: str, profile: str | None) -> str | None:
+    if profile in {"quick", "authenticated"}:
+        return profile
+    if operation in _QUICK_OPERATIONS:
+        return "quick"
+    if operation in _AUTHENTICATED_OPERATIONS:
+        return "authenticated"
+    return None
+
+
+def _recovery_actions(
+    operation: str,
+    retry: str,
+    *,
+    session_id: str | None = None,
+    profile: str | None = None,
+) -> list[dict[str, Any]]:
+    """Derive bounded, non-reflective structured recovery affordances for an error."""
+    resolved_profile = _infer_profile(operation, profile)
+    if retry == "start_new_resource":
+        if resolved_profile == "quick":
+            return [
+                action(
+                    "mettle_start_session",
+                    "Start a new quick session",
+                    mutation=True,
+                    idempotent=False,
+                )
+            ]
+        if resolved_profile == "authenticated":
+            return [
+                action(
+                    "mettle_start_v2_session",
+                    "Start a new authenticated session",
+                    mutation=True,
+                    idempotent=False,
+                )
+            ]
+    if retry == "refresh_then_retry" and session_id and resolved_profile:
+        return [
+            action(
+                "mettle_get_session",
+                "Inspect the current session before retrying",
+                mutation=False,
+                idempotent=True,
+                arguments={"session_id": session_id, "profile": resolved_profile},
+            )
+        ]
+    return []
+
+
+def failure(
+    operation: str,
+    exc: BaseException,
+    *,
+    session_id: str | None = None,
+    profile: str | None = None,
+) -> ToolResponse:
     """Map an exception to a fixed, non-reflective MCP control error."""
     http_status: int | None = None
     retry_after_ms: int | None = None
@@ -317,7 +390,9 @@ def failure(operation: str, exc: BaseException) -> ToolResponse:
         "outcome": outcome,
         "server_time": _server_time(),
         "data": None,
-        "actions": [],
+        "actions": _recovery_actions(
+            operation, retry, session_id=session_id, profile=profile
+        ),
         "error": error,
     }
     return ToolResponse(
@@ -416,6 +491,20 @@ def session_actions(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
             ),
         )
     if "novel-reasoning" in suites and "novel-reasoning" not in completed:
+        if isinstance(current_round, int) and current_round >= 1:
+            actions.insert(
+                0,
+                action(
+                    "mettle_get_round_feedback",
+                    f"Read feedback for novel-reasoning round {current_round}",
+                    mutation=False,
+                    idempotent=True,
+                    arguments={
+                        "session_id": session_id,
+                        "round_num": current_round,
+                    },
+                ),
+            )
         actions.insert(
             0,
             action(
