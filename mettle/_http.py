@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import hmac
 import ipaddress
 import json
 import logging
@@ -168,25 +169,30 @@ def _positive_int_environment(name: str, default: int) -> int:
 
 def _request_hostname(host_header: str) -> str | None:
     """Return a normalized hostname only for an unambiguous Host value."""
+    if not host_header or host_header != host_header.strip():
+        return None
     try:
         parsed = urlsplit(f"//{host_header}")
+        port = parsed.port
         if (
             not parsed.hostname
             or parsed.username is not None
             or parsed.password is not None
-            or parsed.path not in {"", "/"}
+            or parsed.path != ""
+            or parsed.query != ""
+            or parsed.fragment != ""
+            or (port is not None and not (1 <= port <= 65535))
         ):
             return None
-        return parsed.hostname.lower()
+        hostname = parsed.hostname.lower()
+        if hostname.startswith(".") or hostname.endswith(".") or ".." in hostname:
+            return None
+        return hostname
     except ValueError:
         return None
 
 
-def _bearer_token(headers: Headers) -> str | None:
-    configured_header = headers.get("x-mettle-api-key", "").strip()
-    if configured_header:
-        return configured_header if _BEARER_RE.fullmatch(configured_header) else None
-    authorization = headers.get("authorization", "")
+def _extract_bearer(authorization: str) -> str | None:
     scheme, separator, token = authorization.partition(" ")
     if separator != " " or scheme.lower() != "bearer":
         return None
@@ -194,13 +200,51 @@ def _bearer_token(headers: Headers) -> str | None:
     return token if _BEARER_RE.fullmatch(token) else None
 
 
+def _bearer_token(headers: Headers) -> str | None:
+    api_key_headers = [
+        item.strip() for item in headers.getlist("x-mettle-api-key") if item.strip()
+    ]
+    auth_headers = [
+        item.strip() for item in headers.getlist("authorization") if item.strip()
+    ]
+    if len(api_key_headers) > 1 or len(auth_headers) > 1:
+        return None
+
+    configured_token: str | None = None
+    if api_key_headers:
+        candidate = api_key_headers[0]
+        if not _BEARER_RE.fullmatch(candidate):
+            return None
+        configured_token = candidate
+
+    bearer_token: str | None = None
+    if auth_headers:
+        bearer_token = _extract_bearer(auth_headers[0])
+        if bearer_token is None:
+            return None
+
+    if configured_token is not None and bearer_token is not None:
+        if not hmac.compare_digest(
+            configured_token.encode("utf-8"), bearer_token.encode("utf-8")
+        ):
+            return None
+        return configured_token
+    return configured_token or bearer_token
+
+
 def _host_allowed(hostname: str, allowed: set[str]) -> bool:
     """Match exact hosts and explicit DNS suffix wildcards only."""
     for candidate in allowed:
         if hostname == candidate:
             return True
-        if candidate.startswith("*.") and hostname.endswith(candidate[1:]):
-            return True
+        if candidate.startswith("*."):
+            suffix = candidate[1:]
+            if (
+                len(suffix) > 1
+                and hostname.endswith(suffix)
+                and len(hostname) > len(suffix)
+            ):
+                return True
     return False
 
 
@@ -260,10 +304,14 @@ async def _read_capped_body(request: Request) -> bytes | None:
     Streams rather than calling ``request.body()`` so an oversize payload is
     abandoned mid-flight instead of being fully buffered into memory.
     """
-    declared = request.headers.get("content-length")
+    declared_values = request.headers.getlist("content-length")
+    if len(declared_values) > 1:
+        return None
+    declared = declared_values[0] if declared_values else None
     if declared is not None:
         try:
-            if int(declared) > MAX_BODY_BYTES:
+            declared_bytes = int(declared)
+            if declared_bytes < 0 or declared_bytes > MAX_BODY_BYTES:
                 return None
         except ValueError:
             return None
@@ -363,6 +411,7 @@ def build_http_app(
     maximum_global_concurrent = _positive_int_environment(MAX_GLOBAL_CONCURRENT_ENV, 64)
     budget_lock = asyncio.Lock()
     request_times: dict[str, deque[float]] = {}
+    authenticated_principals: set[str] = set()
     global_request_times: deque[float] = deque()
     active_requests: dict[str, int] = {}
     global_active = 0
@@ -420,6 +469,7 @@ def build_http_app(
         principal = hashlib.sha256(token.encode("utf-8")).hexdigest()
         now = time.monotonic()
         acquired = False
+        principal_authenticated = False
         async with budget_lock:
             global_active_count = global_active
             while global_request_times and now - global_request_times[0] >= 60:
@@ -430,6 +480,7 @@ def build_http_app(
                 if not known_times and active_requests.get(known_principal, 0) == 0:
                     request_times.pop(known_principal, None)
                     active_requests.pop(known_principal, None)
+                    authenticated_principals.discard(known_principal)
             recent = request_times.get(principal)
             active = active_requests.get(principal, 0)
             if len(global_request_times) >= global_requests_per_minute:
@@ -484,6 +535,7 @@ def build_http_app(
                 )
                 await response(scope, receive, send)
                 return
+            principal_authenticated = True
 
             # Buffer the body ourselves so we can enforce the size cap and return
             # a clean parse error, then replay it to the session manager.
@@ -530,11 +582,15 @@ def build_http_app(
         finally:
             if acquired:
                 async with budget_lock:
+                    if principal_authenticated:
+                        authenticated_principals.add(principal)
                     remaining = active_requests.get(principal, 1) - 1
                     if remaining > 0:
                         active_requests[principal] = remaining
                     else:
                         active_requests.pop(principal, None)
+                        if principal not in authenticated_principals:
+                            request_times.pop(principal, None)
                     global_active -= 1
 
     async def health(_request: Request) -> JSONResponse:
@@ -611,15 +667,20 @@ def resolve_port(explicit: int | None) -> int:
     and the injected port is silently ignored.
     """
     if explicit is not None:
+        if isinstance(explicit, bool) or not (1 <= explicit <= 65535):
+            raise RuntimeError(f"invalid MCP port: {explicit!r}")
         return explicit
     env_port = os.environ.get("PORT", "").strip()
     if env_port:
         try:
-            return int(env_port)
+            parsed_port = int(env_port)
         except ValueError as exc:
             raise RuntimeError(
                 f"invalid PORT environment variable: {env_port!r}"
             ) from exc
+        if not (1 <= parsed_port <= 65535):
+            raise RuntimeError(f"invalid PORT environment variable: {env_port!r}")
+        return parsed_port
     return 8080
 
 

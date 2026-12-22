@@ -162,20 +162,37 @@ def verify_continuity_answer(
     """Fail closed when a new Presence session lacks its current interlock answer."""
     if presence is None or presence.get("continuity_protocol") is None:
         return
+    if presence.get("continuity_protocol") != CONTINUITY_PROTOCOL:
+        raise ValueError("Unsupported Presence continuity protocol")
     current = presence.get("current_continuity")
+    if not isinstance(answers, dict):
+        raise ValueError("Presence continuity answer is required")
     answer = answers.get(CONTINUITY_ANSWER_KEY)
     if not isinstance(current, dict) or current.get("action") != action:
         raise ValueError("Presence continuity challenge is unavailable")
     if not isinstance(answer, dict):
         raise ValueError("Presence continuity answer is required")
-    if not hmac.compare_digest(
-        str(answer.get("challenge_id", "")), str(current.get("challenge_id", ""))
+    supplied_id = answer.get("challenge_id")
+    expected_id = current.get("challenge_id")
+    if (
+        not isinstance(supplied_id, str)
+        or not isinstance(expected_id, str)
+        or not expected_id
+        or not hmac.compare_digest(
+            supplied_id.encode("utf-8"), expected_id.encode("utf-8")
+        )
     ):
         raise ValueError("Presence continuity challenge does not match current action")
     computed = answer.get("computed")
-    if not isinstance(computed, int) or isinstance(computed, bool):
+    expected = current.get("expected")
+    if (
+        not isinstance(computed, int)
+        or isinstance(computed, bool)
+        or not isinstance(expected, int)
+        or isinstance(expected, bool)
+    ):
         raise ValueError("Presence continuity answer is invalid")
-    if computed != current.get("expected"):
+    if computed != expected:
         raise ValueError("Presence continuity answer is incorrect")
 
 

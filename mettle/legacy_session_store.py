@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -79,12 +80,20 @@ def _deserialize(raw: str | bytes) -> LegacySessionRecord:
     try:
         if isinstance(raw, bytes):
             raw = raw.decode("utf-8")
+        if not isinstance(raw, str):
+            raise TypeError("session payload must be text or bytes")
         payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise ValueError("session payload must be an object")
         if payload.get("schema_version") != 1:
             raise ValueError("unsupported schema version")
         issued_at = payload.get("issued_at")
         if issued_at is not None:
+            if isinstance(issued_at, bool) or not isinstance(issued_at, (int, float)):
+                raise ValueError("invalid issued_at timestamp")
             issued_at = float(issued_at)
+            if not math.isfinite(issued_at) or issued_at < 0:
+                raise ValueError("non-finite or negative issued_at timestamp")
         return LegacySessionRecord(
             session=MettleSession.model_validate(payload["session"]),
             issued_at=issued_at,
