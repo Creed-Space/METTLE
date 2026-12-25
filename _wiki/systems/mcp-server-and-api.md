@@ -2,7 +2,7 @@
 
 <!-- wiki:type = system -->
 <!-- wiki:scope = mettle -->
-<!-- wiki:updated = 2026-08-31 -->
+<!-- wiki:updated = 2026-12-24 -->
 <!-- wiki:status = active -->
 
 ## MCP Surface
@@ -34,7 +34,7 @@ repeatable while the caller-isolated hidden capability is available
 
 ## Transports
 
-The same tool set is available through stdio and the bounded Streamable HTTP adapter. The HTTP adapter defaults to loopback, requires an explicit opt-in for a non-loopback bind, accepts POST for the MCP endpoint, caps request bodies, returns stable parse errors, and provides a health endpoint (`mettle/_http.py`; `tests/test_mcp_http.py`).
+The same tool set is available through stdio and the bounded Streamable HTTP adapter. The HTTP adapter defaults to loopback, requires an explicit opt-in for a non-loopback bind, accepts POST for the MCP endpoint, caps request bodies, returns stable parse errors, and provides a health endpoint. It checks each caller's key with the API before applying per-caller and whole-server limits. Keys it has never accepted share one checking budget, so a stream of invalid keys creates no caller state and cannot lock out a caller already accepted (`mettle/_http.py`; `tests/test_mcp_http.py`).
 
 ## API and Result Semantics
 
@@ -46,4 +46,4 @@ Result language reports bounded behavioral evidence. It does not certify conscio
 
 ## Provenance
 
-Sources last checked on 2026-08-31: `mettle/mcp_server.py`, `mettle/mcp_contract.py`, `mettle/_http.py`, `main.py`, `mettle/router.py`, `mettle/session_manager.py`, and `mettle/vcp.py`.
+Sources last checked on 2026-12-24: `mettle/mcp_server.py`, `mettle/mcp_contract.py`, `mettle/_http.py`, `main.py`, `mettle/router.py`, `mettle/session_manager.py`, and `mettle/vcp.py`.

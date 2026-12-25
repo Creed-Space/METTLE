@@ -40,6 +40,39 @@ updates:
         patterns: ["*"]
     open-pull-requests-limit: 3
 
+  - package-ecosystem: npm
+    directory: /video/remaster/graphics
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:20"
+      timezone: Europe/London
+    groups:
+      film-tooling:
+        patterns: ["*"]
+    open-pull-requests-limit: 2
+
+  - package-ecosystem: cargo
+    directory: /examples
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:40"
+      timezone: Europe/London
+    groups:
+      example-verifier:
+        patterns: ["*"]
+    open-pull-requests-limit: 2
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:45"
+      timezone: Europe/London
+    open-pull-requests-limit: 2
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

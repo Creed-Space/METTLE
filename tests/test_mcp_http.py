@@ -16,6 +16,7 @@ import asyncio
 import contextlib
 import json
 import socket
+from types import SimpleNamespace
 
 import httpx
 import httpx2
@@ -351,6 +352,266 @@ async def test_mcp_enforces_per_caller_request_budget(monkeypatch):
 
     assert first.status_code == 400
     assert second.status_code == 429
+    # The window is a minute long, so "try again in a second" would be wrong.
+    assert 50 <= int(second.headers["retry-after"]) <= 60
+
+
+def _post_through(app, address: str = "10.0.0.5"):
+    """Send one unparsable body, which only an accepted key gets as far as."""
+
+    async def post(token: str) -> httpx.Response:
+        transport = httpx.ASGITransport(app=app, client=(address, 4321))
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://testserver"
+        ) as client:
+            return await client.post(
+                "/mcp/",
+                content=b"{bad",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json",
+                },
+            )
+
+    return post
+
+
+async def test_invalid_keys_from_one_proxy_do_not_lock_its_other_callers_out(
+    monkeypatch,
+):
+    """Behind a proxy every caller arrives from the proxy's address."""
+    monkeypatch.setenv(_http.REQUESTS_PER_MINUTE_ENV, "3")
+    monkeypatch.setenv(_http.GLOBAL_REQUESTS_PER_MINUTE_ENV, "8")
+    newcomer, latecomer = "mtl_" + "n" * 32, "mtl_" + "l" * 32
+
+    async def accept_known_keys(token: str) -> bool:
+        return token in {TEST_BEARER, newcomer, latecomer}
+
+    post = _post_through(
+        _http.build_http_app(
+            mcp_server.server,
+            mcp_server.list_tools,
+            bearer_validator=accept_known_keys,
+            allowed_hosts={"testserver"},
+        )
+    )
+    assert (await post(TEST_BEARER)).status_code == 400
+    flood = [await post("mtl_" + str(index) * 32) for index in range(4)]
+    assert [reply.status_code for reply in flood] == [401] * 4
+    # More failures than one caller's own budget, and a new caller still gets in.
+    assert (await post(newcomer)).status_code == 400
+
+    flood = [await post("mtl_" + str(index) * 32) for index in range(4, 9)]
+    assert [reply.status_code for reply in flood] == [401] * 4 + [429]
+    assert 50 <= int(flood[-1].headers["retry-after"]) <= 60
+    # Once the server-wide budget is spent, only keys it already knows get in.
+    assert (await post(TEST_BEARER)).status_code == 400
+    assert (await post(latecomer)).status_code == 429
+
+
+async def test_the_key_forgotten_first_is_the_one_unused_for_longest(monkeypatch):
+    """A caller in regular use must keep its own budget however long the list gets."""
+    monkeypatch.setenv(_http.MAX_PRINCIPALS_ENV, "2")
+    monkeypatch.setenv(_http.GLOBAL_REQUESTS_PER_MINUTE_ENV, "4")
+    clock = [1000.0]
+    monkeypatch.setattr(_http, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    regular, idle, newcomer = ("mtl_" + letter * 32 for letter in "rin")
+
+    async def accept_known_keys(token: str) -> bool:
+        return token in {regular, idle, newcomer}
+
+    post = _post_through(
+        _http.build_http_app(
+            mcp_server.server,
+            mcp_server.list_tools,
+            bearer_validator=accept_known_keys,
+            allowed_hosts={"testserver"},
+        )
+    )
+    for token in (regular, idle, regular, newcomer):
+        assert (await post(token)).status_code == 400
+        clock[0] += 61
+    flood = [await post("mtl_" + str(index) * 32) for index in range(5)]
+    assert [reply.status_code for reply in flood] == [401] * 4 + [429]
+    assert (await post(regular)).status_code == 400
+    assert (await post(idle)).status_code == 429
+
+
+async def test_accepted_keys_are_checked_over_connections_of_their_own(monkeypatch):
+    """A flood of unknown keys must not use up the connections they need."""
+    clients: list[object] = []
+
+    async def check_upstream(token: str, *, client: object = None) -> bool:
+        clients.append(client)
+        return token == TEST_BEARER
+
+    clock = [1000.0]
+    monkeypatch.setattr(_http, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(_http, "_validate_bearer_upstream", check_upstream)
+    post = _post_through(
+        _http.build_http_app(
+            mcp_server.server, mcp_server.list_tools, allowed_hosts={"testserver"}
+        )
+    )
+    await post(TEST_BEARER)
+    clock[0] += 31  # past the time an accepted key is trusted without a check
+    await post(TEST_BEARER)
+    await post("mtl_" + "u" * 32)
+    first, again, unknown = clients
+    assert first is unknown
+    assert again is not unknown
+
+
+async def test_key_checks_are_capped_across_client_addresses(monkeypatch):
+    """Changing address must not buy more requests to the key authority."""
+    monkeypatch.setenv(_http.GLOBAL_REQUESTS_PER_MINUTE_ENV, "5")
+    checks: list[str] = []
+
+    async def refuse(token: str) -> bool:
+        checks.append(token)
+        return False
+
+    app = _http.build_http_app(
+        mcp_server.server,
+        mcp_server.list_tools,
+        bearer_validator=refuse,
+        allowed_hosts={"testserver"},
+    )
+    replies = [
+        await _post_through(app, f"10.0.0.{index}")(f"mtl_{index:032d}")
+        for index in range(1, 9)
+    ]
+    assert [reply.status_code for reply in replies] == [401] * 5 + [429] * 3
+    assert len(checks) == 5
+
+
+async def test_an_authority_outage_does_not_outlast_itself(monkeypatch):
+    monkeypatch.setenv(_http.REQUESTS_PER_MINUTE_ENV, "3")
+    online = False
+
+    async def flaky_authority(token: str) -> bool:
+        if not online:
+            raise RuntimeError("authority down")
+        return True
+
+    post = _post_through(
+        _http.build_http_app(
+            mcp_server.server,
+            mcp_server.list_tools,
+            bearer_validator=flaky_authority,
+            allowed_hosts={"testserver"},
+        )
+    )
+    outage = [await post(f"mtl_{index:032d}") for index in range(6)]
+    assert [reply.status_code for reply in outage] == [503] * 6
+    online = True
+    assert (await post("mtl_" + "n" * 32)).status_code == 400
+
+
+async def test_unusable_bodies_and_keys_are_refused_cleanly():
+    app = _http.build_http_app(
+        mcp_server.server,
+        mcp_server.list_tools,
+        bearer_validator=_accept_test_bearer,
+        allowed_hosts={"testserver"},
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        headers = {"Content-Type": "application/json"}
+        nested = await client.post(
+            "/mcp/",
+            content=b"[" * 200_000,
+            headers={**headers, "Authorization": f"Bearer {TEST_BEARER}"},
+        )
+        # Keys are ASCII, so any other byte is a bad key and not a server fault.
+        latin = await client.post(
+            "/mcp/",
+            content=b"{}",
+            headers={
+                b"Content-Type": b"application/json",
+                b"Authorization": b"Bearer mtl_" + b"\xe9" * 32,
+            },
+        )
+    assert nested.status_code == 400
+    assert nested.json()["error"]["code"] == -32700
+    assert latin.status_code == 401
+
+
+async def test_valid_keys_are_checked_upstream_at_most_twice_a_minute(monkeypatch):
+    clock = [1000.0]
+    checks: list[str] = []
+
+    async def check_upstream(token: str, *, client: object = None) -> bool:
+        checks.append(token)
+        return token == TEST_BEARER
+
+    monkeypatch.setattr(_http, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(_http, "_validate_bearer_upstream", check_upstream)
+    app = _http.build_http_app(
+        mcp_server.server, mcp_server.list_tools, allowed_hosts={"testserver"}
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+
+        async def post(token: str) -> int:
+            reply = await client.post(
+                "/mcp/",
+                content=b"{bad",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json",
+                },
+            )
+            return reply.status_code
+
+        assert [await post(TEST_BEARER) for _ in range(3)] == [400, 400, 400]
+        assert checks == [TEST_BEARER]
+        clock[0] += 31
+        assert await post(TEST_BEARER) == 400
+        assert checks == [TEST_BEARER] * 2
+
+        # A refusal is never remembered as an acceptance, or the reverse.
+        invalid = "mtl_" + "x" * 32
+        assert [await post(invalid), await post(invalid)] == [401, 401]
+        assert checks == [TEST_BEARER] * 2 + [invalid] * 2
+
+
+@pytest.mark.parametrize(
+    "api_url", ["http://mettle.example/api", "ftp://mettle.example/api", "mettle.sh"]
+)
+async def test_caller_keys_are_never_sent_over_an_unprotected_connection(
+    api_url, monkeypatch
+):
+    monkeypatch.setenv("METTLE_API_URL", api_url)
+    transport = httpx.MockTransport(
+        lambda _: pytest.fail("the key must not leave this process")
+    )
+    async with httpx.AsyncClient(transport=transport) as client:
+        with pytest.raises(RuntimeError, match="https://"):
+            await _http._validate_bearer_upstream(TEST_BEARER, client=client)
+
+
+@pytest.mark.parametrize(
+    ("status_code", "expected"), [(200, True), (401, False), (403, False)]
+)
+async def test_loopback_authority_may_use_plain_http(
+    status_code, expected, monkeypatch
+):
+    monkeypatch.setenv("METTLE_API_URL", "http://127.0.0.1:8000/api/")
+    seen: list[httpx.Request] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(status_code)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        valid = await _http._validate_bearer_upstream(TEST_BEARER, client=client)
+
+    assert valid is expected
+    assert seen[0].url == "http://127.0.0.1:8000/api/mettle/suites"
+    assert seen[0].headers["authorization"] == f"Bearer {TEST_BEARER}"
 
 
 async def test_rotating_invalid_bearers_share_a_global_authentication_budget(
@@ -539,3 +800,42 @@ def test_main_stdio_does_not_touch_http(monkeypatch):
     mcp_server.main([])
 
     assert called["ran"] is True
+
+
+@pytest.mark.parametrize("transport", ["stdio", "http"])
+@pytest.mark.parametrize(
+    ("address", "allowed"),
+    [
+        ("https://mettle.sh/api", True),
+        ("http://127.0.0.1:8000/api", True),
+        ("http://localhost:8000/api", True),
+        ("http://mettle.sh/api", False),
+        ("http://192.0.2.7:8000/api", False),
+        ("http://127.0.0.1.example.com/api", False),
+        ("mettle.sh/api", False),
+        ("", False),
+    ],
+)
+def test_main_never_sends_keys_unencrypted_to_another_computer(
+    monkeypatch, capsys, transport, address, allowed
+):
+    started = []
+
+    async def serve_stdio() -> None:
+        started.append("stdio")
+
+    monkeypatch.setattr(mcp_server, "API_URL", address)
+    monkeypatch.setattr(mcp_server, "run_server", serve_stdio)
+    monkeypatch.setattr(
+        "mettle._http.run_http", lambda *_args, **_kwargs: started.append("http")
+    )
+
+    if allowed:
+        mcp_server.main(["--transport", transport])
+        assert started == [transport]
+        return
+    with pytest.raises(SystemExit) as stopped:
+        mcp_server.main(["--transport", transport])
+    assert stopped.value.code == 2
+    assert started == []
+    assert "METTLE_API_URL must use https://" in capsys.readouterr().err

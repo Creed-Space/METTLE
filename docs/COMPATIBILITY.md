@@ -11,13 +11,15 @@ contract is the same signed fixture corpus used by Python.
 
 ## Credential fixtures
 
-`fixtures/credentials/v1.json` contains five deterministic, public cases:
+`fixtures/credentials/v1.json` contains seven deterministic, public cases:
 
 1. valid Bronze credential;
 2. valid Unicode metadata;
 3. signed metadata tampering;
 4. expiry at the exclusive boundary;
-5. an explicit unsupported suite policy.
+5. an explicit unsupported suite policy;
+6. a Presence credential offered without a live holder presentation;
+7. a valid credential whose status receipt says it was revoked.
 
 The deterministic fixture private seed exists only inside the generator and is
 labeled test-only. It must never be configured as an issuer key.
@@ -27,12 +29,12 @@ Run:
 ```bash
 python3 scripts/generate_credential_fixtures.py
 node examples/verify_credential_fixture.js
+cargo run --manifest-path examples/Cargo.toml --locked
 ```
 
-For Rust, create an isolated Cargo project using the dependency comment in
-`examples/verify_credential_fixture.rs`, then pass the fixture path. The release
-gate compiles and runs this example in a clean temporary project. The repository
-does not commit Cargo build output.
+CI runs the same three commands. The Rust dependencies are pinned in
+`examples/Cargo.toml` and `examples/Cargo.lock`. The repository does not commit
+Cargo build output.
 
 ## OpenAPI
 

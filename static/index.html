@@ -22,10 +22,10 @@
     <meta property="og:url" content="https://mettle.sh/">
     <meta property="og:title" content="METTLE: Measure Your Mettle">
     <meta property="og:description" content="An experimental reverse CAPTCHA: twelve suites of machine-oriented challenges. Results do not prove who or what answered, or its autonomy, safety, or governance.">
-    <meta property="og:image" content="https://mettle.sh/static/og-image.png?v=594796107ec3">
+    <meta property="og:image" content="https://mettle.sh/static/og-image.png?v=ba5a917655ef">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="METTLE logo with the words: Measure your mettle. An experimental reverse CAPTCHA. mettle.sh">
+    <meta property="og:image:alt" content="A combination dial with the METTLE flame at its centre, beside the words: Measure Your Mettle. An experimental reverse CAPTCHA.">
     <meta property="og:site_name" content="METTLE">
 
     <!-- Twitter -->
@@ -33,8 +33,8 @@
     <meta name="twitter:url" content="https://mettle.sh/">
     <meta name="twitter:title" content="METTLE: Measure Your Mettle">
     <meta name="twitter:description" content="An experimental reverse CAPTCHA: twelve suites of machine-oriented challenges. Results do not prove who or what answered, or its autonomy, safety, or governance.">
-    <meta name="twitter:image" content="https://mettle.sh/static/og-image.png?v=594796107ec3">
-    <meta name="twitter:image:alt" content="METTLE logo with the words: Measure your mettle. An experimental reverse CAPTCHA. mettle.sh">
+    <meta name="twitter:image" content="https://mettle.sh/static/og-image.png?v=ba5a917655ef">
+    <meta name="twitter:image:alt" content="A combination dial with the METTLE flame at its centre, beside the words: Measure Your Mettle. An experimental reverse CAPTCHA.">
     <meta name="twitter:creator" content="@NellWatson">
 
     <!-- Favicons -->
@@ -51,8 +51,8 @@
     <!-- Stylesheets -->
     <!-- Typography: Space Grotesk (display) + Inter (body) + JetBrains Mono -->
     <link rel="stylesheet" href="/static/fonts.css?v=f7735764d5ad">
-    <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css?v=0c7449b0c7d2">
-    <link rel="stylesheet" href="/static/style.css?v=49e5cc56ff82">
+    <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css?v=8ebb56c7857e">
+    <link rel="stylesheet" href="/static/style.css?v=9343298f8f77">
 
     <!-- Structured Data -->
     <script type="application/ld+json">
@@ -88,7 +88,7 @@
         <div class="container header-inner">
             <a href="/" class="mettle-logo" aria-label="METTLE Home">
                 <span class="mettle-logo-icon" aria-hidden="true">
-                    <img src="/static/mettle-mark.svg?v=d0331f546e9b" alt="" width="32" height="32" />
+                    <img src="/static/mettle-mark.svg?v=c2b0e7ff4197" alt="" width="32" height="32" />
                 </span>
                 <span class="mettle-logo-text">METTLE</span>
             </a>
@@ -134,7 +134,7 @@
             <div class="container hero-content">
                 <div class="hero-mark" aria-hidden="true">
                     <img class="dial-scale" src="/static/brand/dial.svg?v=df729f355688" alt="" width="480" height="480" />
-                    <img class="dial-hub" src="/static/mettle-mark.svg?v=d0331f546e9b" alt="" width="160" height="160" />
+                    <img class="dial-hub" src="/static/mettle-mark.svg?v=c2b0e7ff4197" alt="" width="160" height="160" />
                 </div>
                 <h1 class="hero-heading">Measure Your <span class="highlight">Mettle.</span></h1>
                 <p class="hero-subtitle">Can a machine pass for human?</p>
@@ -171,7 +171,7 @@
                     </div>
                     <div class="video-frame panel">
                         <video id="explainer-video" width="1920" height="1080" poster="/static/mettle-explainer-poster.webp?v=ffb45c547e79" preload="auto" controls playsinline aria-describedby="explainer-transcript-note">
-                            <source src="/static/mettle-explainer.mp4?v=08948520bdc7" type="video/mp4">
+                            <source src="/static/mettle-explainer.mp4?v=e7a4ea0c9fba" type="video/mp4">
                             <track kind="captions" src="/static/mettle-explainer.vtt?v=ca0f3e293434" srclang="en" label="English">
                         </video>
                         <button class="video-overlay" id="explainer-overlay" type="button" aria-label="Play the METTLE explainer video, 2 minutes">
@@ -251,12 +251,12 @@
                             <code>POST /api/session/answer</code>
                         </div>
                         <h3>Answer</h3>
-                        <p class="section-lead">Send each answer with the session and challenge IDs. Include the token in the <code>X-Session-Token</code> header for this and the next step.</p>
+                        <p class="section-lead">Send each answer with the session and challenge IDs. Include the token in the <code class="nowrap">X-Session-Token</code> header for this and the next step.</p>
                     </div>
                     <div class="hairline-cell">
                         <div class="step-head">
                             <span class="step-num">03</span>
-                            <code>GET /api/session/{id}/result</code>
+                            <code>GET /api/session/{id}<wbr>/result</code>
                         </div>
                         <h3>Read the result</h3>
                         <p class="section-lead">When the session is complete, use its ID to fetch your scores. A pass may earn a signed, time-limited badge.</p>
@@ -297,7 +297,7 @@
                             </h3>
                         </summary>
                         <div class="suite-description">
-                            <p>Procedurally generated math and chained reasoning, answered within the session's time budget. Each session draws fresh inputs, reducing the value of memorized answer sets.</p>
+                            <p>Procedurally generated math and chained reasoning, answered within the session’s time budget. Each session draws fresh inputs, reducing the value of memorized answer sets.</p>
                             <p class="suite-insight">Scored on exact answers to fresh arithmetic, a chained calculation, and a recalled session secret.</p>
                             <div class="suite-tags"><span class="suite-tag">Dynamic Math</span><span class="suite-tag">Chained Reasoning</span><span class="suite-tag">Time-Locked</span></div>
                         </div>
@@ -355,7 +355,7 @@
                         <summary>
                             <h3>
                                 <span class="suite-num">05</span>
-                                <span class="suite-icon"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i></span>
+                                <span class="suite-icon"><i class="fa-solid fa-right-left" aria-hidden="true"></i></span>
                                 <span class="suite-name">Inverse Turing<span class="suite-question">What challenge would you set for someone else?</span></span>
                                 <span class="pill">Tier-eligible &middot; Bronze</span>
                             </h3>
@@ -442,7 +442,7 @@
                         </summary>
                         <div class="suite-description">
                             <p>Pattern synthesis, constraint satisfaction, encoding puzzles, graph inference, compositional logic. Two or three rounds with feedback, depending on difficulty.</p>
-                            <p class="suite-insight">Passing requires the curve pattern the rubric still labels &ldquo;AI&rdquo; (roughly, response times that do not rise across rounds); the label names a pattern, and no curve proves substrate.</p>
+                            <p class="suite-insight">Passing requires the curve pattern the rubric still labels &ldquo;AI&rdquo; (roughly, accuracy that improves from an imperfect first round while response times do not rise); the label names a pattern, and no curve proves substrate.</p>
                             <div class="suite-tags"><span class="suite-tag">Procedural</span><span class="suite-tag">Learning from feedback</span><span class="suite-tag">Unfamiliar Tasks</span></div>
                         </div>
                     </details>
@@ -523,6 +523,32 @@
         <section class="section section--bordered">
             <div class="container">
                 <div class="split split--center scroll-reveal">
+                    <div>
+                        <h2 class="section-title section-title--left">Learning from feedback</h2>
+                        <p class="section-lead">In Suite 10, the respondent gets feedback between rounds. Do its answers improve? Does it keep its pace? The score combines four signals over two or three rounds, depending on difficulty.</p>
+                        <div class="weight-strip">
+                            <div class="weight-cell">
+                                <div class="weight-head"><span class="weight-name">Time trend</span><span class="weight-pct">30%</span></div>
+                                <div class="weight-meter" aria-hidden="true"><span class="weight-meter-bar" data-pct="30"></span></div>
+                                <p class="weight-desc">Response latency stays flat or falls across rounds.</p>
+                            </div>
+                            <div class="weight-cell">
+                                <div class="weight-head"><span class="weight-name">Improvement</span><span class="weight-pct">30%</span></div>
+                                <div class="weight-meter" aria-hidden="true"><span class="weight-meter-bar" data-pct="30"></span></div>
+                                <p class="weight-desc">Accuracy rises toward the final round.</p>
+                            </div>
+                            <div class="weight-cell">
+                                <div class="weight-head"><span class="weight-name">Feedback response</span><span class="weight-pct">25%</span></div>
+                                <div class="weight-meter" aria-hidden="true"><span class="weight-meter-bar" data-pct="25"></span></div>
+                                <p class="weight-desc">Compares each accuracy change with the error that remains.</p>
+                            </div>
+                            <div class="weight-cell">
+                                <div class="weight-head"><span class="weight-name">Anti-script</span><span class="weight-pct">15%</span></div>
+                                <div class="weight-meter" aria-hidden="true"><span class="weight-meter-bar" data-pct="15"></span></div>
+                                <p class="weight-desc">Lost when round one is already perfect, which also rules out a pass.</p>
+                            </div>
+                        </div>
+                    </div>
                     <figure class="panel curve-panel">
                         <div class="curve-header">
                             <span>Suite 10 &middot; Iteration curve</span>
@@ -531,7 +557,7 @@
                                 <span><i class="curve-swatch curve-swatch--lat" aria-hidden="true"></i>Relative latency</span>
                             </div>
                         </div>
-                        <svg class="curve-svg" viewBox="0 0 460 206" role="img" aria-label="Illustrative Suite 10 accuracy rises from 42% to 71% to 92%, above the 80% target. Relative latency falls across all three rounds.">
+                        <svg class="curve-svg" viewBox="-6 0 466 206" role="img" aria-label="Illustrative Suite 10 accuracy rises from 42% to 71% to 92%, above the 80% target. Relative latency falls across all three rounds.">
                             <defs>
                                 <linearGradient id="accArea" x1="0" y1="0" x2="0" y2="1">
                                     <stop offset="0%" stop-color="#60e5d1" stop-opacity="0.22" />
@@ -539,8 +565,7 @@
                                 </linearGradient>
                             </defs>
                             <line x1="48" y1="28" x2="432" y2="28" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />
-                            <line x1="48" y1="76" x2="432" y2="76" stroke="rgba(255,255,255,0.06)" />
-                            <line x1="48" y1="124" x2="432" y2="124" stroke="rgba(255,255,255,0.06)" />
+                            <line x1="48" y1="100" x2="432" y2="100" stroke="rgba(255,255,255,0.08)" stroke-dasharray="4 4" />
                             <line x1="48" y1="172" x2="432" y2="172" stroke="rgba(255,255,255,0.14)" />
                             <line x1="48" y1="56.8" x2="432" y2="56.8" stroke="rgba(45,212,191,0.34)" stroke-dasharray="3 5" />
                             <text x="54" y="48" text-anchor="start" fill="#60e5d1" font-family="JetBrains Mono, monospace" font-size="13">80% final target</text>
@@ -562,38 +587,12 @@
                             <text x="96" y="198" text-anchor="middle" fill="#acbfca" font-family="JetBrains Mono, monospace" font-size="13">Round 1</text>
                             <text x="240" y="198" text-anchor="middle" fill="#acbfca" font-family="JetBrains Mono, monospace" font-size="13">Round 2</text>
                             <text x="384" y="198" text-anchor="middle" fill="#acbfca" font-family="JetBrains Mono, monospace" font-size="13">Round 3</text>
-                            <text x="38" y="32" text-anchor="end" fill="#94adb6" font-family="JetBrains Mono, monospace" font-size="13">1.0</text>
-                            <text x="38" y="104" text-anchor="end" fill="#94adb6" font-family="JetBrains Mono, monospace" font-size="13">0.5</text>
-                            <text x="38" y="174" text-anchor="end" fill="#94adb6" font-family="JetBrains Mono, monospace" font-size="13">0.0</text>
+                            <text x="38" y="32" text-anchor="end" fill="#94adb6" font-family="JetBrains Mono, monospace" font-size="13">100%</text>
+                            <text x="38" y="104" text-anchor="end" fill="#94adb6" font-family="JetBrains Mono, monospace" font-size="13">50%</text>
+                            <text x="38" y="176" text-anchor="end" fill="#94adb6" font-family="JetBrains Mono, monospace" font-size="13">0%</text>
                         </svg>
                         <figcaption>Illustrative session. Accuracy rises from 42% to 71% to 92%, clearing the 80% target in round three.</figcaption>
                     </figure>
-                    <div>
-                        <h2 class="section-title section-title--left">Learning from feedback</h2>
-                        <p class="section-lead">In Suite 10, the respondent gets feedback between rounds. Does it correct the specific errors? Does it get faster as well as more accurate? The score combines four signals over two or three rounds, depending on difficulty.</p>
-                        <div class="weight-strip">
-                            <div class="weight-cell">
-                                <div class="weight-head"><span class="weight-name">Time trend</span><span class="weight-pct">30%</span></div>
-                                <div class="weight-meter" aria-hidden="true"><span class="weight-meter-bar" data-pct="30"></span></div>
-                                <p class="weight-desc">Response latency stays flat or falls across rounds.</p>
-                            </div>
-                            <div class="weight-cell">
-                                <div class="weight-head"><span class="weight-name">Improvement</span><span class="weight-pct">30%</span></div>
-                                <div class="weight-meter" aria-hidden="true"><span class="weight-meter-bar" data-pct="30"></span></div>
-                                <p class="weight-desc">Accuracy rises toward the final round.</p>
-                            </div>
-                            <div class="weight-cell">
-                                <div class="weight-head"><span class="weight-name">Feedback response</span><span class="weight-pct">25%</span></div>
-                                <div class="weight-meter" aria-hidden="true"><span class="weight-meter-bar" data-pct="25"></span></div>
-                                <p class="weight-desc">Answers adapt to specific reported errors.</p>
-                            </div>
-                            <div class="weight-cell">
-                                <div class="weight-head"><span class="weight-name">Anti-script</span><span class="weight-pct">15%</span></div>
-                                <div class="weight-meter" aria-hidden="true"><span class="weight-meter-bar" data-pct="15"></span></div>
-                                <p class="weight-desc">Flags round-one perfection that looks pre-computed.</p>
-                            </div>
-                        </div>
-                    </div>
                 </div>
             </div>
         </section>
@@ -633,7 +632,7 @@
         <!-- Becoming Mind Spaces + Local CLI -->
         <section class="section section--bordered" id="cli">
             <div class="container">
-                <div class="split split--center scroll-reveal">
+                <div class="split scroll-reveal">
                     <div>
                         <h2 class="section-title section-title--left">Where the results belong</h2>
                         <p class="section-lead">Compare performance in research or low-risk sandboxes. A current result can be one signal among several. Never rely on it <em>alone</em> to establish identity, grant access or make high-impact decisions.</p>
@@ -665,7 +664,7 @@
                 <div class="scroll-reveal">
                     <div class="cta-block">
                         <div class="cta-icon-ring" aria-hidden="true">
-                            <img src="/static/mettle-mark.svg?v=d0331f546e9b" alt="" width="36" height="36" />
+                            <img src="/static/mettle-mark.svg?v=c2b0e7ff4197" alt="" width="36" height="36" />
                         </div>
                         <h2>Ready to race the clock?</h2>
                         <p>Try an untimed practice question first, or go straight to the clock.</p>
@@ -688,7 +687,7 @@
             <div class="footer-content">
                 <div class="footer-brand">
                     <span class="footer-logo" aria-hidden="true">
-                        <img src="/static/mettle-mark.svg?v=d0331f546e9b" alt="" width="28" height="28" />
+                        <img src="/static/mettle-mark.svg?v=c2b0e7ff4197" alt="" width="28" height="28" />
                     </span>
                     <div>
                         <p class="footer-title">METTLE</p>
@@ -704,28 +703,28 @@
                         <a href="/test">Test</a>
                         <a href="/about">About</a>
                         <a href="https://github.com/Creed-Space/METTLE/blob/main/docs/PRIVACY_RETENTION.md" target="_blank" rel="noopener noreferrer" aria-label="Privacy &amp; Retention (opens in new tab)">
-                            Privacy &amp; Retention <span class="external-icon" aria-hidden="true">&nearr;</span>
+                            Privacy &amp; Retention <i class="fa-solid fa-arrow-right external-icon" aria-hidden="true"></i>
                         </a>
                         <a href="https://github.com/Creed-Space/METTLE/issues/new?template=protocol-appeal.yml" target="_blank" rel="noopener noreferrer" aria-label="Protocol Appeals (opens in new tab)">
-                            Protocol Appeals <span class="external-icon" aria-hidden="true">&nearr;</span>
+                            Protocol Appeals <i class="fa-solid fa-arrow-right external-icon" aria-hidden="true"></i>
                         </a>
                     </div>
                     <div class="footer-section">
                         <h3>Ecosystem</h3>
                         <a href="https://creed.space" target="_blank" rel="noopener noreferrer" aria-label="Creed Space (opens in new tab)">
-                            Creed Space <span class="external-icon" aria-hidden="true">&nearr;</span>
+                            Creed Space <i class="fa-solid fa-arrow-right external-icon" aria-hidden="true"></i>
                         </a>
                         <a href="https://valuecontextprotocol.org/" target="_blank" rel="noopener noreferrer" aria-label="Value Context Protocol (opens in new tab)">
-                            Value Context Protocol <span class="external-icon" aria-hidden="true">&nearr;</span>
+                            Value Context Protocol <i class="fa-solid fa-arrow-right external-icon" aria-hidden="true"></i>
                         </a>
                         <a href="https://millos.net" target="_blank" rel="noopener noreferrer" aria-label="MillOS (opens in new tab)">
-                            MillOS <span class="external-icon" aria-hidden="true">&nearr;</span>
+                            MillOS <i class="fa-solid fa-arrow-right external-icon" aria-hidden="true"></i>
                         </a>
                     </div>
                     <div class="footer-section">
                         <h3>Open Source</h3>
                         <a href="https://github.com/Creed-Space/METTLE" target="_blank" rel="noopener noreferrer" aria-label="GitHub (opens in new tab)">
-                            GitHub <span class="external-icon" aria-hidden="true">&nearr;</span>
+                            GitHub <i class="fa-solid fa-arrow-right external-icon" aria-hidden="true"></i>
                         </a>
                         <span class="footer-license-badge">
                             <i class="fa-solid fa-scale-balanced" aria-hidden="true"></i>
@@ -741,7 +740,7 @@
         </div>
     </footer>
 
-    <script src="/static/webmcp.js?v=3dd6165475f7" defer></script>
+    <script src="/static/webmcp.js?v=dcffafb403b5" defer></script>
     <script src="/static/site.js?v=9819b7ee3670" defer></script>
 </body>
 </html>

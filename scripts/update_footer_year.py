@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Update METTLE's bounded copyright year in the four public HTML pages."""
+"""Update METTLE's bounded copyright year in every public HTML page."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "static"
 START_YEAR = 2026
-PAGES = ("index.html", "docs.html", "test.html", "about.html")
+PAGES = ("index.html", "docs.html", "test.html", "about.html", "404.html")
 COPYRIGHT = re.compile(r"&copy; 2026(?:-[0-9]{2})? Creed Space\.")
 
 

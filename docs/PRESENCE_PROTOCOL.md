@@ -66,8 +66,11 @@ The response contains the first client-safe state:
 }
 ```
 
-The current state can also be recovered from `GET /api/mettle/sessions/{id}` by
-the authenticated session owner.
+The authenticated session owner can recover the current state from
+`GET /api/mettle/sessions/{id}`. While the session is open, the reply also repeats
+the one outstanding suite or round as `current_challenge`, with the same
+`_mettle_continuity` values. Nothing is reissued and the clock keeps running, so a
+lost response does not end the session.
 
 For a Presence session, `challenges` contains only the first issued suite. Each
 successful suite response returns `next_challenge` and updates

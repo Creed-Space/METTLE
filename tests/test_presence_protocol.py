@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import copy
 import json
@@ -601,6 +602,51 @@ def test_key_bound_credential_requires_fresh_holder_proof_and_rejects_replay(
     )
     assert replay.status_code == 400
     assert "expired or already used" in replay.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_two_requests_cannot_both_use_one_presentation_challenge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A long pause can outlast the lock. This Redis double has none at all."""
+    holder_key, public_key_pem = _keypair()
+    redis = FakeRedis()
+    manager = session_manager.SessionManager(redis)
+    challenge = await manager.create_presentation_challenge(
+        verifier_user_id=TEST_USER, credential_jti="jti-1", audience="service.example"
+    )
+    message = presentation_signing_bytes(
+        challenge_id=challenge["challenge_id"],
+        nonce=challenge["nonce"],
+        audience=challenge["audience"],
+        credential_jti=challenge["credential_jti"],
+        expires_at=challenge["expires_at"],
+    )
+    read = redis.get
+
+    async def both_read_before_either_deletes(key: str) -> bytes | None:
+        value = await read(key)
+        await asyncio.sleep(0)
+        return value
+
+    monkeypatch.setattr(redis, "get", both_read_before_either_deletes)
+    first, second = await asyncio.gather(
+        *(
+            manager.verify_presentation(
+                verifier_user_id=TEST_USER,
+                challenge_id=challenge["challenge_id"],
+                credential_jti="jti-1",
+                audience="service.example",
+                public_key_pem=public_key_pem,
+                holder_signature=_sign(holder_key, message),
+            )
+            for _ in range(2)
+        ),
+        return_exceptions=True,
+    )
+    assert first == challenge
+    assert isinstance(second, ValueError)
+    assert "expired or already used" in str(second)
 
 
 def test_copied_presence_envelope_is_not_a_portable_bearer_credential(

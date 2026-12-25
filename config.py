@@ -60,6 +60,7 @@ class Settings(BaseSettings):
     # Security
     secret_key: str = Field(
         default="",
+        repr=False,
         description="Secret key for badge signing. Required in production.",
     )
     credential_issuance_enabled: bool = Field(
@@ -88,6 +89,7 @@ class Settings(BaseSettings):
     # API Key for admin operations
     admin_api_key: str = Field(
         default="",
+        repr=False,
         description="Admin API key for tier management and admin operations",
     )
 
@@ -127,6 +129,7 @@ class Settings(BaseSettings):
     # Database
     database_url: str = Field(
         default="sqlite:///mettle.db",
+        repr=False,
         description="Database URL (sqlite:// or postgresql://)",
     )
     use_database: bool = Field(
@@ -146,6 +149,8 @@ class Settings(BaseSettings):
         "env_prefix": "METTLE_",
         "env_file": ".env",
         "extra": "ignore",
+        # A rejected setting must not print the other settings beside it.
+        "hide_input_in_errors": True,
     }
 
     @property
@@ -168,8 +173,8 @@ class Settings(BaseSettings):
 
     @property
     def is_production(self) -> bool:
-        """Check if running in production."""
-        return self.environment.lower() == "production"
+        """Check if running outside explicit development or test environments."""
+        return self.environment.strip().lower() not in {"development", "test"}
 
     @model_validator(mode="after")
     def validate_production_config(self) -> "Settings":

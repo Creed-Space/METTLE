@@ -1,5 +1,10 @@
 # METTLE — Wiki Log
 
+## [2026-12-24] update | Session recovery, transport limits, and deployment authority
+Pages updated: flows/integration-and-deployment, systems/challenge-generation, systems/mcp-server-and-api, systems/session-manager-redis, systems/signing-and-credentials, domain/anti-thrall-and-agency, index
+Sources ingested: main.py; mettle/session_manager.py; mettle/router.py; mettle/_http.py; mettle/protocol.py; .github/workflows/deploy-hetzner.yml; .github/workflows/release.yml; deploy/render-production.json
+Key findings: Hetzner serves the public domains and Render holds one bound service; credential schema 1.0 is retired; a client can recover a lost response without a new clock; a long session outlives its time budget by 60 seconds; the quick-session lock is renewed while its holder works; two function names cited here had changed.
+
 ## [2026-09-24] update | Suite descriptions match the shipped evaluators
 Pages updated: systems/verification-suites; systems/challenge-generation; systems/signing-and-credentials; domain/inverse-turing-concept; domain/anti-thrall-and-agency; index
 Sources ingested: mettle/challenge_adapter.py; mettle/router.py; mettle/session_manager.py; mettle/vcp.py; mettle/cli.py; docs/VERIFICATION_SUITES.md

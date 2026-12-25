@@ -63,6 +63,37 @@ class TestRequireAuthenticatedUser:
         assert exc_info.value.status_code == 401
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("environment", ["staging", "prod", "Production ", ""])
+    async def test_dev_mode_needs_a_named_development_environment(
+        self, monkeypatch, environment
+    ):
+        """An unrecognised environment name is treated as production."""
+        monkeypatch.setenv("METTLE_API_KEYS", "")
+        monkeypatch.setenv("METTLE_DEV_MODE", "true")
+        monkeypatch.setenv("METTLE_ENVIRONMENT", environment)
+        creds = HTTPAuthorizationCredentials(scheme="Bearer", credentials="anything")
+
+        with pytest.raises(HTTPException) as exc_info:
+            await require_authenticated_user(creds)
+
+        assert exc_info.value.status_code == 401
+
+    @pytest.mark.asyncio
+    async def test_non_ascii_key_is_refused_not_a_server_error(self, monkeypatch):
+        """A malformed header is a 401, and a configured one still matches."""
+        monkeypatch.setenv("METTLE_API_KEYS", "key1,cl\u00e9-valide")
+        monkeypatch.setenv("METTLE_DEV_MODE", "false")
+        with pytest.raises(HTTPException) as exc_info:
+            await require_authenticated_user(
+                HTTPAuthorizationCredentials(scheme="Bearer", credentials="cl\u00e9")
+            )
+        assert exc_info.value.status_code == 401
+        user = await require_authenticated_user(
+            HTTPAuthorizationCredentials(scheme="Bearer", credentials="cl\u00e9-valide")
+        )
+        assert user.user_id.startswith("key:")
+
+    @pytest.mark.asyncio
     async def test_empty_api_keys_rejects(self, monkeypatch):
         """Empty METTLE_API_KEYS with dev mode off rejects all keys."""
         monkeypatch.setenv("METTLE_API_KEYS", "")

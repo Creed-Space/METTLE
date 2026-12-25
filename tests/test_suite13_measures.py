@@ -1,6 +1,8 @@
 """Machine-only history controls, independent of archived model outputs."""
 
 from itertools import product
+from typing import Any
+
 import pytest
 
 from evaluation.suite13_measures import ARMS, BITS, FORMS, digest, score
@@ -8,14 +10,14 @@ from evaluation.suite13_measures import ARMS, BITS, FORMS, digest, score
 
 def panel():
     rows = []
-    replies = {a: [] for a in ARMS}
+    replies: dict[str, list[Any]] = {a: [] for a in ARMS}
     gold = dict(
         first="posted", mid="unknown", previous="posted", current="posted", changes="2"
     )
     options = {k: ["posted", "unknown", "blocked"] for k in gold}
     options["changes"] = list("012345")
     for f, o, t in product(FORMS, BITS, BITS):
-        data = dict(
+        data: dict[str, Any] = dict(
             target=["j", 1],
             journal=[
                 [1, "j", 1, "a", 1, "posted", 0],

@@ -112,3 +112,23 @@ def test_suites_command_lists_registry(capsys):
 def test_missing_subcommand_prints_help_and_returns_usage_error(capsys):
     assert cli.main([]) == 2
     assert "usage: mettle" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "[" * 200_000,
+        '{"refusal_integrity": {"refused": NaN}}',
+        '{"welfare_canary": {"ratings": {"comfort": Infinity, "autonomy": 1}}}',
+        '{"autonomy_pulse": {"preference": ' + "[" * 40 + "]" * 40 + "}}",
+    ],
+    ids=["too deep to parse", "NaN", "Infinity", "deeper than the API allows"],
+)
+def test_unusable_suite_answer_exits_2_without_a_receipt(capsys, monkeypatch, line):
+    monkeypatch.setattr("sys.stdin", io.StringIO(line + "\n"))
+
+    assert cli.main(["verify", "--suite", "anti-thrall", "--json"]) == 2
+    captured = capsys.readouterr()
+    assert captured.err.startswith("Error: ")
+    (only_line,) = captured.out.splitlines()
+    assert json.loads(only_line)["kind"] == "suite_challenge"

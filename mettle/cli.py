@@ -29,8 +29,10 @@ from datetime import datetime, timezone
 from typing import Any
 
 from mettle import __version__ as METTLE_VERSION
+from mettle.api_models import MAX_ANSWER_BYTES, validate_bounded_json
 from mettle.challenge_adapter import SUITE_REGISTRY, ChallengeAdapter
 from mettle.challenger import generate_challenge_set
+from mettle.diagnostics import diagnose_round
 from mettle.models import Difficulty
 from mettle.vcp import compute_tier
 from mettle.verifier import compute_mettle_result, verify_response
@@ -117,10 +119,12 @@ def run_quick(
     *,
     entity_id: str | None,
     quiet: bool,
+    diagnostics: bool = False,
 ) -> dict[str, Any]:
     """Run the quick challenge battery, returning a local result."""
     challenges = generate_challenge_set(difficulty)
     results = []
+    observations = []
 
     for challenge in challenges:
         sanitized = challenge.sanitized()
@@ -137,12 +141,25 @@ def run_quick(
         start = time.monotonic()
         answer = sys.stdin.readline()
         elapsed_ms = int((time.monotonic() - start) * 1000)
-        if answer == "":  # EOF
-            answer = ""
+        eof = answer == ""
         answer = answer.rstrip("\n")
+        if diagnostics:
+            if eof:
+                submission = "eof"
+            elif answer == ":skip":
+                submission = "skipped"
+                answer = ""
+            else:
+                submission = "answered" if answer.strip() else "blank"
 
         result = verify_response(challenge, answer, elapsed_ms)
         results.append(result)
+        if diagnostics:
+            observation = diagnose_round(result)
+            observation["submission"] = submission
+            if submission != "answered":
+                observation["content_correct"] = None
+            observations.append(observation)
         if not quiet:
             _emit(
                 {
@@ -157,6 +174,8 @@ def run_quick(
     mettle_result = compute_mettle_result(results, entity_id=entity_id)
     passed_types = sorted({r.challenge_type.value for r in results if r.passed})
     failed_types = sorted({r.challenge_type.value for r in results if not r.passed})
+    if diagnostics:
+        _emit({"kind": "quick_diagnostics_v1", "rounds": observations})
     return build_credential(
         mode="interactive",
         scope=f"quick:{difficulty.value}",
@@ -237,7 +256,9 @@ def run_suite(
     elapsed_ms = int((time.monotonic() - start) * 1000)
     try:
         answers = json.loads(raw) if raw.strip() else {}
-    except json.JSONDecodeError as e:
+        # The same limits as the API, which also rejects NaN and Infinity.
+        validate_bounded_json(answers, max_bytes=MAX_ANSWER_BYTES, label="Answer")
+    except (RecursionError, ValueError) as e:
         raise ValueError(f"Invalid JSON answer for suite '{suite}': {e}") from e
 
     time_ok = elapsed_ms <= time_limit_ms
@@ -310,7 +331,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run a single suite from the registry (see `mettle suites`).",
     )
     verify.add_argument(
-        "--json", action="store_true", help="Emit only the JSON receipt to stdout."
+        "--diagnostics",
+        action="store_true",
+        help="Quick only: emit a separate round report before the receipt. "
+        "Enter :skip to abstain (counts as a miss).",
+    )
+    verify.add_argument(
+        "--json",
+        action="store_true",
+        help="Omit per-round verdicts and the human summary.",
     )
     verify.add_argument(
         "--entity-id",
@@ -355,6 +384,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     # Validate suite name early.
+    if args.suite is not None and args.diagnostics:
+        parser.error("--diagnostics only applies to quick screening")
     if args.suite is not None and args.suite not in SUITE_REGISTRY:
         valid = ", ".join(sorted(SUITE_REGISTRY))
         sys.stderr.write(f"Unknown suite: {args.suite!r}. Valid suites: {valid}\n")
@@ -368,7 +399,10 @@ def main(argv: list[str] | None = None) -> int:
         else:
             difficulty = Difficulty.FULL if args.full else Difficulty.BASIC
             credential = run_quick(
-                difficulty, entity_id=args.entity_id, quiet=args.json
+                difficulty,
+                entity_id=args.entity_id,
+                quiet=args.json,
+                diagnostics=args.diagnostics,
             )
     except ValueError as e:
         sys.stderr.write(f"Error: {e}\n")

@@ -30,7 +30,7 @@ The suite policy defines Bronze as Suites 1 through 5, Silver 1 through 7, Gold 
 ## Creating a Session
 
 ```bash
-curl -X POST /api/mettle/sessions \
+curl -X POST https://mettle.sh/api/mettle/sessions \
   -H "Authorization: Bearer $API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -45,7 +45,7 @@ When Suite 9 is present, parsed VCP fields may shape additional behavioral probe
 ## Signed Verification Credential
 
 ```bash
-curl /api/mettle/sessions/{session_id}/result?include_vcp=true \
+curl "https://mettle.sh/api/mettle/sessions/$SESSION_ID/result?include_vcp=true" \
   -H "Authorization: Bearer $API_KEY"
 ```
 
@@ -65,7 +65,7 @@ Example:
       "session_id": "...",
       "subject_id": "authenticated-user-id",
       "entity_id": "caller-supplied-agent-id",
-      "identity_binding": "self_asserted_by_authenticated_subject",
+      "entity_id_binding": "self_asserted_by_authenticated_subject",
       "tier": "bronze",
       "verified": true,
       "assurance": "mettle_behavioral_verification",
@@ -77,7 +77,9 @@ Example:
       "suite_policy_version": "2026-08-14",
       "jti": "32-lowercase-hex-characters",
       "credential_status": {
-        "endpoint": "https://mettle.sh/api/mettle/credentials/status"
+        "protocol": "mettle-credential-status-v1",
+        "endpoint": "https://mettle.sh/api/mettle/credentials/status",
+        "method": "POST"
       }
     },
     "signature": "ed25519:...",
@@ -148,8 +150,8 @@ Only the `VCP:` header is required. An existing `MT:` line is treated as opaque 
 
 ## Future Strengthening
 
-Subject-key proof of possession, explicit audience binding, authenticated
-operator relationships, managed key rotation, provider or hardware attestation,
-and a published relying-party profile can strengthen later versions. Raw VCP
-digests, environment switches, and LLM-only scores remain outside the tier
-policy.
+Subject-key proof of possession and audience binding are available today through
+the separate [Presence protocol](PRESENCE_PROTOCOL.md). Authenticated operator
+relationships, managed key rotation, provider or hardware attestation, and a
+published relying-party profile can strengthen later versions. Raw VCP digests,
+environment switches, and LLM-only scores remain outside the tier policy.

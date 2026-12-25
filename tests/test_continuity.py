@@ -86,6 +86,19 @@ def test_attach_copies_payload_and_rejects_duplicate_issue() -> None:
             },
             "does not match",
         ),
+        # JSON can carry both of these, and neither may become a server error.
+        *(
+            (
+                lambda challenge, given=given: {
+                    CONTINUITY_ANSWER_KEY: {
+                        "challenge_id": given,
+                        "computed": solve_continuity_challenge(challenge),
+                    }
+                },
+                "does not match",
+            )
+            for given in ("caf\u00e9" * 8, "\ud800" * 32)
+        ),
         (
             lambda challenge: {
                 CONTINUITY_ANSWER_KEY: {

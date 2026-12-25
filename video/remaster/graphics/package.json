@@ -1,0 +1,11 @@
+{
+  "name": "mettle-composition-preview",
+  "private": true,
+  "scripts": {
+    "preview:prepare": "node prepare-preview.mjs",
+    "preview:check": "node prepare-preview.mjs --check"
+  },
+  "dependencies": {
+    "gsap": "3.15.0"
+  }
+}

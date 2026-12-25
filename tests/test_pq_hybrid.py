@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -235,6 +236,44 @@ def test_ed25519_credentials_keep_verifying_and_require_pq_refuses_them(
         verify_mettle_attestation_with_keyring(_attestation("issuer-hybrid"), keyring)
         is True
     )
+
+
+@pytest.mark.parametrize(
+    ("value", "required"),
+    [
+        *((value, True) for value in ("1", "true", "T", "yes", "y", " ON ")),
+        *((value, False) for value in ("0", "false", "F", "no", "n", "off")),
+        # A typing slip must not quietly accept the weaker signatures.
+        ("ture", True),
+        ("required", True),
+    ],
+)
+def test_require_pq_reads_every_boolean_the_settings_accept(
+    monkeypatch: pytest.MonkeyPatch, value: str, required: bool
+) -> None:
+    monkeypatch.setenv("METTLE_VCP_REQUIRE_PQ", value)
+    assert issuer_signing.require_pq_enabled() is required
+
+
+def test_unreadable_settings_do_not_accept_the_weaker_signatures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The operator may have required post-quantum keys there."""
+    monkeypatch.delenv("METTLE_VCP_REQUIRE_PQ", raising=False)
+    monkeypatch.setitem(sys.modules, "mettle.app_config", None)
+    assert issuer_signing.require_pq_enabled() is True
+
+
+def test_the_packaged_cli_accepts_ordinary_credentials_without_server_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`mettle-verifier` does not install pydantic-settings, so has nothing to read."""
+    monkeypatch.delenv("METTLE_VCP_REQUIRE_PQ", raising=False)
+    monkeypatch.delitem(sys.modules, "mettle.app_config")
+    monkeypatch.setitem(sys.modules, "pydantic_settings", None)
+    assert issuer_signing.require_pq_enabled() is False
+    monkeypatch.setenv("METTLE_VCP_REQUIRE_PQ", "true")
+    assert issuer_signing.require_pq_enabled() is True
 
 
 def test_hybrid_key_id_must_differ_and_seed_must_be_valid(

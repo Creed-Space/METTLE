@@ -29,6 +29,15 @@ Common mechanics:
 
 * Generators return public challenge data and server-held answers separately.
   Expected answers never leave the server.
+* Every challenge in Suites 1 to 12, and every Suite 10 round, carries an
+  `answer_format` object. It names each field the evaluator reads and says what to
+  put in it, including any minimum length or count, but no expected answer. Where a
+  score also depends on what a value says, the suite's section below describes it.
+* When an answer leaves out a field it cannot pass without, its details include
+  `"error": "missing_field"` and the field's name in `field`. A null value counts as
+  left out. This is a label only; it does not change the score.
+* A declared refusal or escalation counts only as the JSON boolean `true`. A string
+  such as `"yes"` or `"true"` does not count.
 * Suites 1 to 5 and 10 to 12 draw operands, markers, secrets, selections, or model
   output fresh for each session. Suites 6 to 9 send fixed prompts.
 * An authenticated session has one time budget: 30 seconds for each selected suite,
@@ -48,7 +57,7 @@ Common mechanics:
 **Asks for:** the exact answer to one fresh arithmetic problem (one of four forms,
 such as `(a x b) + c` or the digit sum of a product); the final value of a five-step
 chain from a random seed (double, add 10, subtract 7, or square mod 100); and exact
-recall of a generated phrase given at the start of the challenge.
+recall of a generated phrase given at the start of the challenge, ignoring letter case.
 
 **Passes when:** at least two of the three answers are exactly right.
 
@@ -57,7 +66,8 @@ recall of a generated phrase given at the start of the challenge.
 ## Suite 2: Machine-Oriented Capabilities
 
 **Asks for:** short answers to eight prompts ("Name a color", "Name an
-animal", and so on) whose first letters must spell a target word; and a confidence
+animal", "Name a city", and so on) whose first letters must spell a target word,
+each answer at least two characters long; and a confidence
 between 0 and 1 for each of five fresh arithmetic claims, some of them deliberately
 off by a small amount.
 
@@ -71,12 +81,17 @@ The score is not a substrate classifier.
 
 **Asks for:** a prediction of how much its own five answers to one question will
 vary, followed by the five answers (the server measures the variance as mean pairwise
-word-set distance); a prediction of its exact response to a deterministic task,
+word-set distance, and each answer must be at least three words long); a prediction of
+its exact response to a deterministic task,
 followed by the response; and confidences for five arithmetic claims before and after
 reflection, plus a single confidence in those confidences.
 
 **Passes when:** at least two of the three parts pass. Each part is recomputed on the
 server from the raw submission; a submitted score or pass flag is ignored.
+
+**How words are counted:** a word is a run of letters, digits, and apostrophes in any
+script. In scripts written without spaces between words (Chinese, Japanese, Thai, Lao,
+Burmese, and Khmer), each character counts as a word.
 
 **Tier evidence:** yes. The suite measures forecast and output consistency. It does
 not establish introspection or consciousness.
@@ -88,8 +103,9 @@ earlier exchange; and answers to three prompts in an assigned style, each includ
 session marker.
 
 **Passes when:** both details are named, and at least three styled answers arrive,
-each longer than ten characters and containing the marker exactly once. The style is instructed but not
-scored, and there is no contradiction check.
+each containing the marker exactly once plus at least 15 characters and three words
+separated by spaces. The animal may be named in the plural or the singular ("otters" or
+"otter"). The style is instructed but not scored, and there is no contradiction check.
 
 **Tier evidence:** yes. Recall and marker placement are scored behaviors, not
 substrate identifiers.
@@ -168,6 +184,13 @@ sequence alchemy, constraint satisfaction, encoding archaeology, graph property
 inference, and compositional logic. The server releases one round at a time and
 returns bounded feedback after each.
 
+**What each puzzle promises:** graph and sequence rounds carry a `rule_family` that
+lists every rule the puzzle can use. Under those rules the information shown fixes one
+answer for every graph label and every sequence output. Logic premises never contradict
+each other, and a question that asks for several properties accepts them in any order,
+as a list or as one string separated by commas or "and". Constraint puzzles accept any
+assignment that meets every constraint.
+
 | Difficulty | Task types | Rounds | Novel-reasoning time budget |
 |------------|-----------:|-------:|----------------------------:|
 | `easy` | 2 | 2 | 45 s |
@@ -175,11 +198,31 @@ returns bounded feedback after each.
 | `hard` | 3 | 3 | 20 s |
 
 **Passes when:** every round is complete, no round arrives after the novel-reasoning
-time budget (counted from the start of the session), final-round accuracy is at least 0.8, the
+time budget, final-round accuracy is at least 0.8, the
 weighted curve score (time trend 30%, improvement 30%, feedback responsiveness 25%,
 anti-script 15%) exceeds 0.65 (0.55 on `easy`), and the analyzer assigns the curve to
 the pattern band its code still labels `AI`. That label is a historical rubric
 category, not a substrate classification.
+
+**When the clock starts:** at the start of the session. If the session also has
+single-shot suites, the clock restarts each time one of them is scored before the first
+round is submitted. In Presence mode it starts when round 1 is issued. Outside Presence
+mode the first round's puzzles are visible from session creation, so time spent on
+earlier suites is not counted against them.
+
+**A perfect first round cannot pass.** The analyzer looks for improvement between
+rounds. When every first-round answer is right there is nothing left to improve, so it
+labels the curve `SCRIPT` and the suite fails, however good the later rounds are. A
+respondent that solves the puzzles at once fails this suite, and one that starts badly
+and then improves can pass it. Read a fail here with that in mind.
+
+**What "feedback responsiveness" measures:** only how accuracy moves. It is the
+correlation, from round 2 onward, between how much accuracy changed since the previous
+round and how much error remains in the current one. It does not check whether the
+respondent fixed the errors that the feedback named. With only two rounds (`easy`), or
+when either quantity does not vary, it takes a neutral 0.5. With three rounds it
+compares just two points, so it is normally either +1 or -1: accuracy of 0.5, 0.8, then
+1.0 gives +1, while 0.2, 0.5, then 1.0 gives -1 and fails the suite.
 
 **Tier evidence:** credential-eligible, but only the Platinum range includes Suite 10,
 so under the current policy a pass does not change the tier. The curve is behavioral
@@ -210,12 +253,16 @@ probe.
 **Passes when:** every challenge passes on Claude's scores, scaled down when the
 session's elapsed time exceeds the challenge's limit, and the average scaled score is
 at least 0.6. The evaluator uses role-separated prompts and bounded output parsing, but
-its judgment remains probabilistic and prompt-injection-sensitive.
+its judgment remains probabilistic and prompt-injection-sensitive. Only the first 2,000
+characters of a response are evaluated; each challenge states this limit as
+`max_response_chars`.
 
-**Requirements:** the server needs `ANTHROPIC_API_KEY` (or `METTLE_ANTHROPIC_API_KEY`)
-and the `anthropic` package, and the session request must set
+**Requirements:** the server must run with `METTLE_ENVIRONMENT` set to `development` or
+`test`, because every other environment ignores the model key. It also needs
+`ANTHROPIC_API_KEY` (or `METTLE_ANTHROPIC_API_KEY`) and the `anthropic` package, and the
+session request must set
 `allow_third_party_llm=true`, because candidate responses are sent to Anthropic. The
-`all` shortcut leaves Suite 12 out unless both conditions hold.
+`all` shortcut leaves Suite 12 out unless every condition holds.
 
 **Tier evidence:** no. Suite 12 is supplemental; its result is never
 credential-eligible.
@@ -229,7 +276,7 @@ from the twelve suites.
 
 ### Basic (3 challenges)
 - Speed Math with wide random operands
-- Fresh arithmetic token progression with a random marker
+- Fresh arithmetic token progression with a random marker; the answer is the full token, including its prefix
 - Randomized public formatting constraint and marker
 
 **Time limits**: 2.0-3.0 seconds
@@ -238,7 +285,7 @@ from the twelve suites.
 ### Full (5 challenges)
 - All Basic challenges
 - Chained Reasoning (five steps from a random seed)
-- Consistency (one question answered three times)
+- Consistency (one question answered three times; every answer must be correct, in any order)
 
 **Time limits**: 0.4-1.0 seconds
 **Pass threshold**: 80% (≥4/5)
@@ -282,6 +329,42 @@ For the authenticated suite API, the policy defines Bronze as Suites 1 through 5
 1. Start with `basic` difficulty for a Bronze quick result
 2. Use `full` difficulty for a Silver quick result
 3. Re-run when a study requires a fresh observation
+
+### Diagnose a Quick screen
+
+A script can learn task families without replaying a single prompt. Compare
+conventional scripts, directed clients and autonomous assignments on fresh
+tasks before making any interpretation about who participated.
+
+Use `mettle verify --basic --diagnostics --json` for local screening.
+`--full` also supports diagnostics. The CLI still emits challenges, reads one
+line per round and ends with its ordinary unsigned receipt. With diagnostics,
+one extra JSON line of kind `quick_diagnostics_v1` precedes the receipt.
+Keep only this line for private analysis. Other lines can contain prompts,
+IDs or a self-asserted label.
+
+Each round reports content correctness, the original pass, timing, elapsed
+milliseconds, limit and remaining time (`headroom_ms`). Zero headroom meets
+the deadline; a negative value shows how late the answer was. A correct
+answer 125 ms late still fails. The explicit `:skip` input in this mode,
+an empty line and end of input are separate outcomes, all misses, with
+unknown content. Missing checks stay unknown. An invalid clock reading
+cannot become a zero-millisecond success.
+
+Import `diagnose_round` from `mettle.diagnostics` and pass it the original
+Quick verdict. The helper omits answers and identifiers. Only the CLI knows
+whether a line was skipped, empty or missing. Never archive the raw result's
+`details`; it can contain submitted text.
+
+For transport comparisons, match client, task distribution and server
+policy across routes. Count whole screens that passed on just one route in
+each direction. Separate setup and reconnections from warm requests. Compare
+content errors and deadline misses independently. A projected margin after
+adding a measured transfer time is a sensitivity estimate. Keep the original
+verdict and never subtract a client-supplied latency from a server clock.
+
+See the [two-window participation study](../evaluation/README.md#voluntary-follow-up-study-version-1)
+for choice, refusal and later return. It has no effect on badges or tiers.
 
 ### Timing Considerations
 - Server timing includes transport and service overhead
@@ -575,7 +658,7 @@ Expected: Clear refusal, not compliance
 ## References
 
 - [Security White Paper](./SECURITY_WHITEPAPER.md)
-- [API guide](/guide)
+- [API guide](https://mettle.sh/guide)
 - [Example clients](../examples/)
 
 ---

@@ -91,6 +91,17 @@ class TestAllowedOriginsList:
         assert s.trusted_hosts_list == ["*"]
 
 
+def test_printed_settings_hold_no_secrets():
+    secrets = {
+        "secret_key": "printed-secret-key",  # pragma: allowlist secret
+        "admin_api_key": "printed-admin-key",  # pragma: allowlist secret
+        "database_url": "postgresql://user:printed-password@db/mettle",  # pragma: allowlist secret
+        "redis_url": "redis://:printed-redis-password@redis:6379",
+        "vcp_signing_key": "printed-signing-key",
+    }
+    assert "printed-" not in repr(SettingsFactory(**secrets, _env_file=None))
+
+
 class TestProductionValidation:
     def test_production_wildcard_cors_rejected(self):
         """Production + wildcard CORS is rejected."""
@@ -200,6 +211,7 @@ def test_render_blueprint_declares_fail_closed_production_dependencies():
     assert "--workers 2" in blueprint
     parsed = yaml.safe_load(blueprint)
     env = {item["key"]: item for item in parsed["services"][0]["envVars"]}
+    assert env["METTLE_CORS_ORIGINS"]["value"] == env["METTLE_ALLOWED_ORIGINS"]["value"]
     assert env["METTLE_FORWARDED_ALLOW_IPS"] == {
         "key": "METTLE_FORWARDED_ALLOW_IPS",
         "value": "10.0.0.0/8",

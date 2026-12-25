@@ -3,7 +3,7 @@
 <!-- wiki:type = system -->
 <!-- wiki:scope = mettle -->
 <!-- wiki:created = 2026-05-23 -->
-<!-- wiki:updated = 2026-09-24 -->
+<!-- wiki:updated = 2026-12-24 -->
 <!-- wiki:status = active -->
 
 ## Summary
@@ -20,13 +20,13 @@ METTLE has two challenge families. The quick API builds three basic or five full
 | Chained reasoning | Not in basic | 800 ms | Final numeric correctness and time |
 | Consistency | Not in basic | 1000 ms | Response consistency, variation, and time |
 
-Basic sessions contain the first three types. Full sessions contain all five. The server releases one quick challenge at a time and computes elapsed time from the server-held issue timestamp (`mettle/challenger.py:28-227`; `main.py:_apply_legacy_answer`).
+Basic sessions contain the first three types. Full sessions contain all five. The server releases one quick challenge at a time and computes elapsed time from the server-held issue timestamp (`mettle/challenger.py:generate_challenge_set`; `main.py:_apply_legacy_answer`).
 
 ## Authenticated Suite Registry
 
-The hosted registry contains twelve suites. Suite labels name research hypotheses. Suites 6 through 9 send fixed prompts, and Suites 6 through 9 and 11 score submitted statements with simple heuristics; those scores do not establish freedom, agency, authenticity, intent, safety, governance, or operator identity, and those suites are not credential-eligible. Suite 12 uses an external model evaluator, requires explicit per-session acknowledgment that candidate responses are sent to Anthropic, and cannot raise a credential tier (`mettle/challenge_adapter.py:SUITE_REGISTRY`; `mettle/session_manager.py:create_session`; `mettle/vcp.py:TIER_RANGES`).
+The hosted registry contains twelve suites. Suite labels name research hypotheses. Suites 6 through 9 send fixed prompts, and Suites 6 through 9 and 11 score submitted statements with simple heuristics; those scores do not establish freedom, agency, authenticity, intent, safety, governance, or operator identity, and those suites are not credential-eligible. Suite 12 uses an external model evaluator, so it runs only on a server whose environment is `development` or `test` and that holds its own Anthropic key. It requires explicit per-session acknowledgment that candidate responses are sent to Anthropic, and cannot raise a credential tier (`mettle/challenge_adapter.py:SUITE_REGISTRY`; `mettle/session_manager.py:create_session`; `mettle/vcp.py:TIER_RANGES`).
 
-Novel-reasoning material is released sequentially. Session creation exposes only the first round, and each accepted round can release the next. The final-round accuracy threshold is mandatory in addition to the curve score (`mettle/challenge_adapter.py:generate_novel_reasoning`; `mettle/session_manager.py:submit_round`; `mettle/session_manager.py:_analyze_iteration_curve`).
+Novel-reasoning material is released sequentially. Session creation exposes only the first round, and each accepted round can release the next. The final-round accuracy threshold is mandatory in addition to the curve score (`mettle/challenge_adapter.py:generate_novel_reasoning`; `mettle/session_manager.py:submit_round_answer`; `mettle/session_manager.py:_analyze_iteration_curve`).
 
 ## Answer Separation
 
@@ -38,4 +38,4 @@ Cryptographic randomness prevents simple PRNG seed prediction. It does not preve
 
 ## Provenance
 
-Sources last checked on 2026-09-24: `mettle/challenger.py`, `mettle/challenge_adapter.py`, `mettle/session_manager.py`, `mettle/verifier.py`, `mettle/vcp.py`, and `docs/ASSURANCE_CASE.md`.
+Sources last checked on 2026-12-24: `mettle/challenger.py`, `mettle/challenge_adapter.py`, `mettle/session_manager.py`, `mettle/verifier.py`, `mettle/vcp.py`, and `docs/ASSURANCE_CASE.md`.

@@ -21,16 +21,6 @@
     return { content: [{ type: 'text', text: JSON.stringify({ error: message }) }], isError: true };
   }
 
-  // Network and parser failures become a plain cause; the model never sees
-  // browser exception text. The server's own public detail still passes through.
-  async function fetchOrExplain(path, options) {
-    try {
-      return await fetch(path, options);
-    } catch (_) {
-      throw new Error('METTLE could not be reached');
-    }
-  }
-
   function formatErrorDetail(errBody, status) {
     if (errBody && typeof errBody === 'object') {
       if (typeof errBody.detail === 'string' && errBody.detail) {
@@ -56,8 +46,56 @@
     return 'HTTP ' + status;
   }
 
-  async function postJSON(path, body, sessionToken) {
-    var response = await fetchOrExplain(path, {
+  var REQUEST_TIMEOUT_MS = 15000;
+
+  // The request may still have changed something, so its effect is unknown.
+  function unsettled(message) {
+    var error = new Error(message);
+    error.unsettled = true;
+    return error;
+  }
+
+  // For a call that must not be blindly repeated: say what is uncertain, and drop
+  // any closing advice from the server to try again.
+  function mutationError(what, err, uncertainty) {
+    return errorResult(what + ': ' + (err.unsettled
+      ? err.message.replace(/;\s*(?:try again|retry|wait)\b[^;]*$/i, '') + '. ' + uncertainty
+      : err.message));
+  }
+
+  // Network, timeout and parser failures become a plain cause; the model never
+  // sees browser exception text. The server's own public detail still passes through.
+  async function requestJSON(path, options) {
+    var controller = new AbortController();
+    var timer = setTimeout(function() { controller.abort(); }, REQUEST_TIMEOUT_MS);
+    var late = 'METTLE did not reply within ' + REQUEST_TIMEOUT_MS / 1000 + ' seconds';
+    try {
+      var response;
+      try {
+        response = await fetch(path, Object.assign({ signal: controller.signal }, options));
+      } catch (_) {
+        throw unsettled(controller.signal.aborted ? late : 'METTLE could not be reached');
+      }
+      var data = null;
+      try {
+        data = await response.json();
+      } catch (_) {
+        if (controller.signal.aborted) throw unsettled(late);
+        if (response.ok) throw unsettled('METTLE returned a response this page could not read');
+      }
+      if (!response.ok) {
+        var detail = formatErrorDetail(data || { detail: response.statusText }, response.status);
+        // A server can fail after it has saved the change.
+        throw response.status >= 500 ? unsettled(detail) : new Error(detail);
+      }
+      return data;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function postJSON(path, body, sessionToken) {
+    return requestJSON(path, {
       method: 'POST',
       headers: Object.assign(
         { 'Content-Type': 'application/json' },
@@ -65,24 +103,12 @@
       ),
       body: JSON.stringify(body)
     });
-    if (!response.ok) {
-      var errBody;
-      try { errBody = await response.json(); } catch (_) { errBody = { detail: response.statusText }; }
-      throw new Error(formatErrorDetail(errBody, response.status));
-    }
-    try { return await response.json(); } catch (_) { throw new Error('METTLE returned a response this page could not read'); }
   }
 
-  async function getJSON(path, sessionToken) {
-    var response = await fetchOrExplain(path, {
+  function getJSON(path, sessionToken) {
+    return requestJSON(path, {
       headers: sessionToken ? { 'X-Session-Token': sessionToken } : {}
     });
-    if (!response.ok) {
-      var errBody;
-      try { errBody = await response.json(); } catch (_) { errBody = { detail: response.statusText }; }
-      throw new Error(formatErrorDetail(errBody, response.status));
-    }
-    try { return await response.json(); } catch (_) { throw new Error('METTLE returned a response this page could not read'); }
   }
 
   /**
@@ -108,7 +134,7 @@
 
   function rememberSessionToken(sessionId, token) {
     if (typeof sessionId !== 'string' || typeof token !== 'string' || !token) {
-      throw new Error('the response had no session ID or token. Retry mettle_start_verification once; if this repeats, stop and report the error.');
+      throw unsettled('the response had no session ID or token');
     }
     var now = Date.now();
     sessionTokens.forEach(function(record, key) {
@@ -183,7 +209,8 @@
 
           return textResult(result);
         } catch (err) {
-          return errorResult('Failed to start session: ' + err.message);
+          return mutationError('Failed to start session', err,
+            'A session may already have started. It will expire unused, and starting again creates a new one.');
         }
       }
     },
@@ -257,7 +284,8 @@
 
           return textResult(result);
         } catch (err) {
-          return errorResult('Failed to submit answer: ' + err.message);
+          return mutationError('Failed to submit answer', err,
+            'The answer may already be recorded, so do not send it again. Start a new session with mettle_start_verification.');
         }
       }
     },
@@ -276,7 +304,7 @@
         },
         required: ['session_id']
       },
-      annotations: { readOnlyHint: true, idempotentHint: true },
+      annotations: { readOnlyHint: false, idempotentHint: true },
       execute: async function(params) {
         if (!params || !params.session_id) {
           return errorResult('session_id is required');

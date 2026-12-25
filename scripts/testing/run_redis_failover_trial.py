@@ -22,6 +22,7 @@ import redis
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from scripts.atomic_output import write_text_atomic
 from scripts.testing.presence_trial_support import (
     BRONZE_SUITES,
     PresenceSessionDriver,
@@ -315,7 +316,7 @@ def run_trial(*, output: Path) -> dict[str, Any]:
         ]
         evidence["passed"] = all(required)
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json.dumps(evidence, indent=2) + "\n")
+        write_text_atomic(output, json.dumps(evidence, indent=2) + "\n")
         if not evidence["passed"]:
             raise RuntimeError("Redis failover invariants did not all pass")
         return evidence

@@ -1,6 +1,27 @@
 {
   "components": {
     "schemas": {
+      "ApiError": {
+        "description": "Body of every METTLE error response except 422.",
+        "properties": {
+          "code": {
+            "description": "Stable category for a client to branch on",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "description": "Explanation for a person to read",
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "code"
+        ],
+        "title": "ApiError",
+        "type": "object"
+      },
       "BadgeInfo": {
         "description": "Server-issued METTLE badge metadata.",
         "properties": {
@@ -152,6 +173,79 @@
         "title": "BadgeVerifyResponse",
         "type": "object"
       },
+      "BatchSession": {
+        "description": "One entry of a batch start: a session, or the reason there is none.",
+        "properties": {
+          "challenge_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ID of the first challenge, not yet issued",
+            "title": "Challenge Id"
+          },
+          "entity_id": {
+            "description": "The label this entry was requested for",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present only when the session could not be started",
+            "title": "Error"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "session_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bearer token for this session, sent as X-Session-Token",
+            "title": "Session Token"
+          },
+          "total_challenges": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Challenges"
+          }
+        },
+        "required": [
+          "entity_id"
+        ],
+        "title": "BatchSession",
+        "type": "object"
+      },
       "BatchStartRequest": {
         "description": "Request to start multiple screening sessions.",
         "properties": {
@@ -165,6 +259,7 @@
             "items": {
               "maxLength": 128,
               "minLength": 1,
+              "pattern": "^[^\\x00]*$",
               "type": "string"
             },
             "maxItems": 50,
@@ -188,10 +283,9 @@
             "type": "integer"
           },
           "sessions": {
-            "description": "List of started sessions",
+            "description": "One entry per entity label, in request order",
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/BatchSession"
             },
             "title": "Sessions",
             "type": "array"
@@ -624,6 +718,11 @@
       },
       "HTTPValidationError": {
         "properties": {
+          "code": {
+            "description": "Always `validation_error`",
+            "title": "Code",
+            "type": "string"
+          },
           "detail": {
             "items": {
               "$ref": "#/components/schemas/ValidationError"
@@ -1055,6 +1154,8 @@
           "entity_id": {
             "anyOf": [
               {
+                "maxLength": 128,
+                "pattern": "^[^\\x00]*$",
                 "type": "string"
               },
               {
@@ -1082,7 +1183,8 @@
           "entity_id": {
             "anyOf": [
               {
-                "maxLength": 256,
+                "maxLength": 128,
+                "pattern": "^[^\\x00]*$",
                 "type": "string"
               },
               {
@@ -1122,12 +1224,14 @@
             "description": "Reason for revocation",
             "maxLength": 500,
             "minLength": 10,
+            "pattern": "^[^\\x00]*$",
             "title": "Reason",
             "type": "string"
           },
           "token": {
             "anyOf": [
               {
+                "maxLength": 8192,
                 "type": "string"
               },
               {
@@ -1205,7 +1309,7 @@
         "properties": {
           "answers": {
             "additionalProperties": true,
-            "description": "Challenge-specific answers",
+            "description": "One object per challenge in the round, keyed by challenge name, using the fields its answer_format names",
             "title": "Answers",
             "type": "object"
           },
@@ -1464,6 +1568,19 @@
             "title": "Created At",
             "type": "string"
           },
+          "current_challenge": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Presence sessions only: the challenge already issued for `presence.action`, repeated without resetting any clock",
+            "title": "Current Challenge"
+          },
           "current_round": {
             "anyOf": [
               {
@@ -1514,6 +1631,18 @@
             },
             "title": "Suites Completed",
             "type": "array"
+          },
+          "time_budget_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Total time allowed from `created_at`; the session expires once `elapsed_ms` passes it",
+            "title": "Time Budget Ms"
           }
         },
         "required": [
@@ -1540,6 +1669,7 @@
             "anyOf": [
               {
                 "maxLength": 128,
+                "pattern": "^[^\\x00]*$",
                 "type": "string"
               },
               {
@@ -1558,14 +1688,18 @@
         "description": "Response with session info and first challenge.",
         "example": {
           "current_challenge": {
-            "id": "mtl_xyz789",
+            "data": {},
+            "expires_at": "2026-12-24T12:00:02.500000Z",
+            "id": "mtl_89abcdef0123456789abcdef",
+            "issued_at": "2026-12-24T12:00:00Z",
             "prompt": "Calculate: 4817 + 290356",
             "time_limit_ms": 2500,
             "type": "speed_math"
           },
           "difficulty": "basic",
           "message": "METTLE screening started. 3 challenges to complete.",
-          "session_id": "ses_abc123def456",
+          "session_id": "ses_0123456789abcdef01234567",
+          "session_token": "<keep secret; send as X-Session-Token>",
           "total_challenges": 3
         },
         "properties": {
@@ -1804,7 +1938,7 @@
         "properties": {
           "answers": {
             "additionalProperties": true,
-            "description": "Suite-specific answers",
+            "description": "One object per challenge in the suite, keyed by challenge name, using the fields its answer_format names",
             "title": "Answers",
             "type": "object"
           },
@@ -1889,6 +2023,7 @@
           "entity_id": {
             "description": "Entity ID to register webhook for",
             "maxLength": 128,
+            "pattern": "^[^\\x00]*$",
             "title": "Entity Id",
             "type": "string"
           },
@@ -1923,7 +2058,8 @@
           },
           "url": {
             "description": "Webhook URL to POST events to",
-            "maxLength": 2048,
+            "maxLength": 512,
+            "pattern": "^[^\\x00]*$",
             "title": "Url",
             "type": "string"
           }
@@ -1937,9 +2073,27 @@
       }
     },
     "securitySchemes": {
+      "AdminKey": {
+        "description": "Operator key",
+        "in": "header",
+        "name": "X-Admin-Key",
+        "type": "apiKey"
+      },
+      "ApiKey": {
+        "description": "API key carrying a rate plan",
+        "in": "header",
+        "name": "X-API-Key",
+        "type": "apiKey"
+      },
       "HTTPBearer": {
         "scheme": "bearer",
         "type": "http"
+      },
+      "SessionToken": {
+        "description": "Bearer token returned when the quick session started",
+        "in": "header",
+        "name": "X-Session-Token",
+        "type": "apiKey"
       }
     }
   },
@@ -1990,8 +2144,52 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Admin key missing or wrong"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too many failed admin attempts, or the route's rate limit was reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Admin authorization or its storage is unavailable"
           }
         },
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
         "summary": "List Revocations",
         "tags": [
           "Badge"
@@ -2021,13 +2219,27 @@
                 }
               }
             },
-            "description": "Badge revoked successfully"
+            "description": "Badge revoked, or already revoked earlier (`revoked: false`)"
           },
           "400": {
-            "description": "Invalid token or already revoked"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid token, or not exactly one of `token` and `jti`"
           },
           "401": {
-            "description": "Unauthorized: requires an admin key"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Admin key missing or wrong"
           },
           "422": {
             "content": {
@@ -2038,8 +2250,42 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too many failed admin attempts, or the route's rate limit was reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Admin authorization or its storage is unavailable"
           }
         },
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
         "summary": "Revoke Badge",
         "tags": [
           "Badge"
@@ -2080,6 +2326,35 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Per-minute verification limit reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Paused while deletion of expired data cannot be confirmed"
           }
         },
         "summary": "Verify Badge",
@@ -2131,6 +2406,26 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unknown rate plan"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Admin key missing or wrong"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2140,8 +2435,42 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too many failed admin attempts, or the route's rate limit was reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Admin authorization or its storage is unavailable"
           }
         },
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
         "summary": "Register API Key",
         "tags": [
           "Status"
@@ -2172,9 +2501,23 @@
             "description": "API key revoked"
           },
           "401": {
-            "description": "Unauthorized"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Admin key missing or wrong"
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
             "description": "API key not found"
           },
           "422": {
@@ -2187,10 +2530,41 @@
             },
             "description": "Validation Error"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too many failed admin attempts, or the route's rate limit was reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "Key persistence unavailable"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Admin authorization or its storage is unavailable"
           }
         },
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
         "summary": "Revoke API Key",
         "tags": [
           "Status"
@@ -2199,7 +2573,7 @@
     },
     "/api/keys/tiers": {
       "get": {
-        "description": "Get the available rate-limit plans and their limits.",
+        "description": "Get the available rate-limit plans and their limits. `sessions_per_day` is counted per API key, or per client address without one; `-1` means unlimited. `answers_per_minute` is counted per client address and is the same on every plan.",
         "operationId": "list_tiers_api_keys_tiers_get",
         "responses": {
           "200": {
@@ -2275,6 +2649,35 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Per-minute status limit reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Credential revocation service is unavailable"
           }
         },
         "summary": "Check Credential Revocation Status",
@@ -2308,6 +2711,16 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "API key missing or invalid"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2317,6 +2730,35 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Presentation challenge rate limit exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Presentation storage is temporarily unavailable"
           }
         },
         "security": [
@@ -2355,6 +2797,36 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The credential, its binding, the challenge or the signature is invalid"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "API key missing or invalid"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Another request for this challenge is still being processed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2364,6 +2836,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Credential verification, revocation or storage is unavailable"
           }
         },
         "security": [
@@ -2402,6 +2884,26 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unknown, duplicate or unavailable suites"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "API key missing or invalid"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2413,7 +2915,33 @@
             "description": "Validation Error"
           },
           "429": {
-            "description": "Active-session or hourly creation quota exceeded"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Active-session or hourly creation quota exceeded",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session storage is temporarily unavailable"
           }
         },
         "security": [
@@ -2448,6 +2976,36 @@
           "204": {
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "API key missing or invalid"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session not found, already finished, or not yours"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Another request for this session is still being processed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2457,6 +3015,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session storage is temporarily unavailable"
           }
         },
         "security": [
@@ -2470,7 +3038,7 @@
         ]
       },
       "get": {
-        "description": "Get current status of an authenticated screening session.",
+        "description": "Get current status of an authenticated screening session.\n\nA session whose time budget has run out reports `expired`, even if nothing\nhas been submitted since.",
         "operationId": "get_session_status_api_mettle_sessions__session_id__get",
         "parameters": [
           {
@@ -2496,6 +3064,36 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "API key missing or invalid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The session belongs to another API key"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session not found or expired"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2505,6 +3103,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session storage is temporarily unavailable"
           }
         },
         "security": [
@@ -2558,6 +3166,46 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session not completed"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "API key missing or invalid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The session belongs to another API key"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session not found or expired"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2567,6 +3215,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session storage or credential issuance is temporarily unavailable"
           }
         },
         "security": [
@@ -2631,6 +3289,56 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The session, suite, round or answer cannot be accepted in its current state"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "API key missing or invalid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The session belongs to another API key"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session not found or expired"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Another request for this session is still being processed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2640,6 +3348,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session storage is temporarily unavailable"
           }
         },
         "security": [
@@ -2655,7 +3373,7 @@
     },
     "/api/mettle/sessions/{session_id}/rounds/{round_num}/feedback": {
       "get": {
-        "description": "Get feedback for a completed round.",
+        "description": "Get feedback for a completed round.\n\nFor the latest round of an open session, `next_round_data` repeats the round\nalready issued, so a client whose last response was lost can carry on. Its\nclock is not reset. It is null in every other case.",
         "operationId": "get_round_feedback_api_mettle_sessions__session_id__rounds__round_num__feedback_get",
         "parameters": [
           {
@@ -2696,6 +3414,36 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "API key missing or invalid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The session belongs to another API key"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session not found or expired, or round not yet completed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2705,6 +3453,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session storage is temporarily unavailable"
           }
         },
         "security": [
@@ -2756,6 +3514,56 @@
             },
             "description": "Successful Response"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The session, suite, round or answer cannot be accepted in its current state"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "API key missing or invalid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The session belongs to another API key"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session not found or expired"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Another request for this session is still being processed"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2765,6 +3573,16 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session storage is temporarily unavailable"
           }
         },
         "security": [
@@ -2796,6 +3614,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "API key missing or invalid"
           }
         },
         "security": [
@@ -2837,6 +3665,26 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "API key missing or invalid"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Suite not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2871,8 +3719,52 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Admin key missing or wrong"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too many failed admin attempts, or the route's rate limit was reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Admin authorization or its storage is unavailable"
           }
         },
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
         "summary": "Collusion Detection Stats",
         "tags": [
           "Status"
@@ -2920,7 +3812,14 @@
             "description": "Collusion indicators for the entity"
           },
           "401": {
-            "description": "Unauthorized: requires an admin key"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Admin key missing or wrong"
           },
           "422": {
             "content": {
@@ -2933,9 +3832,40 @@
             "description": "Validation Error"
           },
           "429": {
-            "description": "Too many failed auth attempts"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too many failed admin attempts, or the route's rate limit was reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Admin authorization or its storage is unavailable"
           }
         },
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
         "summary": "Check Entity Collusion",
         "tags": [
           "Status"
@@ -2965,6 +3895,26 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "API key missing or invalid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The heuristic requires a Pro or Enterprise plan API key"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2974,8 +3924,23 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "API key verification is temporarily unavailable"
           }
         },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
         "summary": "Stock-Phrase Heuristic (Experimental)",
         "tags": [
           "Status"
@@ -3008,27 +3973,90 @@
             "description": "Answer processed"
           },
           "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
             "description": "Session token required"
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
             "description": "Session token does not match this session"
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
             "description": "Session not found, expired, or already completed; or challenge not found: already answered or no longer current"
           },
           "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
             "description": "Another request for this session is still being processed"
           },
           "422": {
-            "description": "Invalid request parameters"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           },
           "429": {
-            "description": "Rate limit exceeded"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Per-minute answer limit reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
           },
           "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
             "description": "Session storage is temporarily unavailable"
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
         "summary": "Submit Answer",
         "tags": [
           "Session"
@@ -3037,7 +4065,7 @@
     },
     "/api/session/batch": {
       "post": {
-        "description": "Start multiple screening sessions at once (Pro or Enterprise plan).",
+        "description": "Create up to 50 screening sessions at once (Pro or Enterprise plan). No clock is running yet: `GET /api/session/{session_id}` with that session's token returns its first challenge and starts the clock.",
         "operationId": "batch_start_sessions_api_session_batch_post",
         "requestBody": {
           "content": {
@@ -3058,13 +4086,27 @@
                 }
               }
             },
-            "description": "Sessions started"
+            "description": "Sessions created"
           },
           "401": {
-            "description": "Unauthorized: requires an API key"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "API key missing or invalid"
           },
           "403": {
-            "description": "Forbidden: batch sessions require a Pro or Enterprise plan API key"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Batch sessions require a Pro or Enterprise plan API key"
           },
           "422": {
             "content": {
@@ -3077,9 +4119,40 @@
             "description": "Validation Error"
           },
           "429": {
-            "description": "Rate limit exceeded"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Per-minute or daily session limit reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session storage or API key verification is temporarily unavailable"
           }
         },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
         "summary": "Batch Start Sessions",
         "tags": [
           "Session"
@@ -3088,7 +4161,7 @@
     },
     "/api/session/start": {
       "post": {
-        "description": "Begin a new METTLE quick screening session. Returns the first challenge.",
+        "description": "Begin a new METTLE quick screening session. Returns the first challenge, whose clock starts now. No API key is needed; sending one charges the session to that key's daily allowance.",
         "operationId": "start_session_api_session_start_post",
         "requestBody": {
           "content": {
@@ -3136,13 +4209,62 @@
             },
             "description": "Session started successfully"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The supplied API key is not valid"
+          },
           "422": {
-            "description": "Invalid request parameters"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           },
           "429": {
-            "description": "Rate limit exceeded"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Per-minute or daily session limit reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again",
+                "schema": {
+                  "minimum": 1.0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session storage or API key verification is temporarily unavailable"
           }
         },
+        "security": [
+          {},
+          {
+            "ApiKey": []
+          }
+        ],
         "summary": "Start Screening Session",
         "tags": [
           "Session"
@@ -3151,7 +4273,7 @@
     },
     "/api/session/{session_id}": {
       "get": {
-        "description": "Get the current status of a quick screening session.",
+        "description": "Get the current status of a quick screening session. While it is in progress, `current_challenge` repeats the outstanding prompt without resetting its clock, so a respondent whose last response was lost can carry on. For a session created in a batch, the first read issues the first challenge and starts its clock.",
         "operationId": "get_session_api_session__session_id__get",
         "parameters": [
           {
@@ -3173,8 +4295,45 @@
             },
             "description": "Session status returned"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session token required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session token does not match this session"
+          },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
             "description": "Session not found or expired"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Another request for this session is still being processed"
           },
           "422": {
             "content": {
@@ -3185,8 +4344,23 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session storage is temporarily unavailable"
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
         "summary": "Get Session Status",
         "tags": [
           "Session"
@@ -3220,10 +4394,54 @@
             "description": "Final result returned"
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
             "description": "Session not yet completed"
           },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session token required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session token does not match this session"
+          },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
             "description": "Session not found or expired"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Another request for this session is still being processed"
           },
           "422": {
             "content": {
@@ -3234,8 +4452,23 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Session storage is temporarily unavailable"
           }
         },
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
         "summary": "Get Final Result",
         "tags": [
           "Session"
@@ -3264,7 +4497,7 @@
     },
     "/api/webhooks/register": {
       "post": {
-        "description": "Register a webhook URL for session and badge events. Requires an API key that owns the entity.",
+        "description": "Store a webhook URL for an entity's session and badge events. Requires an API key that owns the entity. This version delivers no events yet: a quick session's entity label is self-asserted, so it cannot prove which registration it belongs to.",
         "operationId": "register_webhook_api_webhooks_register_post",
         "requestBody": {
           "content": {
@@ -3286,13 +4519,34 @@
             "description": "Webhook registered"
           },
           "400": {
-            "description": "Invalid events"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unknown event name"
           },
           "401": {
-            "description": "Unauthorized: requires an API key"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "API key missing or invalid"
           },
           "403": {
-            "description": "Forbidden: the API key does not own this entity"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "The API key does not own this entity, or its plan lacks webhooks"
           },
           "422": {
             "content": {
@@ -3303,8 +4557,23 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Webhook or API key storage is temporarily unavailable"
           }
         },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
         "summary": "Register Webhook",
         "tags": [
           "Status"
@@ -3336,9 +4605,23 @@
             "description": "Webhook unregistered"
           },
           "401": {
-            "description": "Unauthorized: requires an admin key"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Admin key missing or wrong"
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
             "description": "Webhook not found"
           },
           "422": {
@@ -3352,9 +4635,40 @@
             "description": "Validation Error"
           },
           "429": {
-            "description": "Too many failed auth attempts"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too many failed admin attempts, or the route's rate limit was reached",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Admin authorization or its storage is unavailable"
           }
         },
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
         "summary": "Unregister Webhook",
         "tags": [
           "Status"

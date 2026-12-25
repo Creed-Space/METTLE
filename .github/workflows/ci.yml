@@ -370,6 +370,12 @@ jobs:
         env:
           METTLE_REDIS_URL: redis://127.0.0.1:6379/15
         run: python scripts/testing/run_legacy_multiworker_trial.py
+      - name: Run the session-quota scripts against a real Redis
+        env:
+          METTLE_TEST_REDIS_URL: redis://127.0.0.1:6379/14
+        run: |
+          uv pip install --system -r requirements-dev.txt
+          python -m pytest tests/test_quota_script.py
 
   browser-acceptance:
     name: Browser, accessibility, and performance acceptance
@@ -394,7 +400,7 @@ jobs:
           uv pip install --require-hashes --system -r requirements-production.txt
           # Static publication validation deterministically rebuilds the
           # vendored Font Awesome subsets before Playwright starts.
-          uv pip install --system "fonttools[woff]==4.63.0"
+          uv pip install --system "fonttools[woff]==4.69.1"
       - name: Cache Playwright browser and ffmpeg runtime
         id: playwright-cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4

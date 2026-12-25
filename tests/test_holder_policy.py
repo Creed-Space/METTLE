@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import base64
 import copy
+import json
 import ssl
 import subprocess
 import time
-from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterator, cast
+from typing import Any, Callable, cast
 
 import httpx
 import pytest
@@ -57,6 +57,23 @@ BRONZE_SUITES = [
     "social",
     "inverse-turing",
 ]
+
+
+def _serve_vault(
+    monkeypatch: pytest.MonkeyPatch,
+    handler: Callable[[httpx.Request], httpx.Response],
+) -> list[tuple[dict[str, Any], httpx.Client]]:
+    """Answer Vault requests in process, recording each client the holder opens."""
+    opened: list[tuple[dict[str, Any], httpx.Client]] = []
+    real_client = httpx.Client
+
+    def open_client(**settings: Any) -> httpx.Client:
+        client = real_client(**settings, transport=httpx.MockTransport(handler))
+        opened.append((settings, client))
+        return client
+
+    monkeypatch.setattr("mettle.holder.httpx.Client", open_client)
+    return opened
 
 
 def _ca_pem() -> str:
@@ -306,18 +323,15 @@ def test_renewing_vault_token_provider_renews_once_per_lease_and_on_rotation(
     ca_file.chmod(0o600)
     tokens = ["first-vault-token"]
     clock = [100.0]
-    observed: list[dict[str, Any]] = []
+    observed: list[httpx.Request] = []
 
-    @contextmanager
-    def fake_stream(method: str, url: str, **kwargs: Any) -> Iterator[httpx.Response]:
-        observed.append({"method": method, "url": url, "kwargs": kwargs})
-        yield httpx.Response(
-            200,
-            json={"auth": {"renewable": True, "lease_duration": 120}},
-            request=httpx.Request(method, url),
+    def renew(request: httpx.Request) -> httpx.Response:
+        observed.append(request)
+        return httpx.Response(
+            200, json={"auth": {"renewable": True, "lease_duration": 120}}
         )
 
-    monkeypatch.setattr("mettle.holder.httpx.stream", fake_stream)
+    opened = _serve_vault(monkeypatch, renew)
     provider = RenewingVaultTokenProvider(
         base_url="https://vault.example",
         token_provider=lambda: tokens[0],
@@ -328,11 +342,13 @@ def test_renewing_vault_token_provider_renews_once_per_lease_and_on_rotation(
     assert provider() == "first-vault-token"
     assert provider.seconds_until_renewal() == 60.0
     assert len(observed) == 1
-    assert observed[0]["method"] == "POST"
-    assert observed[0]["url"] == "https://vault.example/v1/auth/token/renew-self"
-    assert isinstance(observed[0]["kwargs"]["verify"], ssl.SSLContext)
-    assert observed[0]["kwargs"]["follow_redirects"] is False
-    assert observed[0]["kwargs"]["trust_env"] is False
+    assert observed[0].method == "POST"
+    assert observed[0].url == "https://vault.example/v1/auth/token/renew-self"
+    assert observed[0].headers["X-Vault-Token"] == "first-vault-token"
+    settings, client = opened[0]
+    assert isinstance(settings["verify"], ssl.SSLContext)
+    assert settings["follow_redirects"] is False
+    assert settings["trust_env"] is False
 
     tokens[0] = "rotated-vault-token"
     assert provider() == "rotated-vault-token"
@@ -343,21 +359,20 @@ def test_renewing_vault_token_provider_renews_once_per_lease_and_on_rotation(
     assert "first-vault-token" not in retained
     assert "rotated-vault-token" not in retained
 
+    # One connection serves every renewal until the provider is closed.
+    assert len(opened) == 1
+    provider.close()
+    assert client.is_closed
+    assert provider() == "rotated-vault-token"
+    assert len(opened) == 2
+
 
 def test_renewing_vault_token_provider_fails_closed_and_hides_diagnostics(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     diagnostic = "sensitive Vault renewal response"
 
-    @contextmanager
-    def failed_stream(method: str, url: str, **kwargs: Any) -> Iterator[httpx.Response]:
-        yield httpx.Response(
-            403,
-            content=diagnostic,
-            request=httpx.Request(method, url),
-        )
-
-    monkeypatch.setattr("mettle.holder.httpx.stream", failed_stream)
+    _serve_vault(monkeypatch, lambda _: httpx.Response(403, content=diagnostic))
     provider = RenewingVaultTokenProvider(
         base_url="https://vault.example",
         token_provider=lambda: "vault-token",
@@ -398,22 +413,17 @@ def test_vault_transit_signer_keeps_private_key_out_of_process_and_verifies_repl
     ca_file = tmp_path / "vault-ca.pem"
     ca_file.write_text(_ca_pem())
     ca_file.chmod(0o600)
-    observed: dict[str, Any] = {}
+    observed: list[httpx.Request] = []
 
-    @contextmanager
-    def fake_stream(method: str, url: str, **kwargs: Any) -> Iterator[httpx.Response]:
-        observed["method"] = method
-        observed["url"] = url
-        observed["kwargs"] = kwargs
-        message = base64.b64decode(kwargs["json"]["input"], validate=True)
+    def sign_in_vault(request: httpx.Request) -> httpx.Response:
+        observed.append(request)
+        message = base64.b64decode(json.loads(request.content)["input"], validate=True)
         signature = base64.b64encode(vault_private_key.sign(message)).decode("ascii")
-        yield httpx.Response(
-            200,
-            json={"data": {"signature": f"vault:v7:{signature}"}},
-            request=httpx.Request("POST", url),
+        return httpx.Response(
+            200, json={"data": {"signature": f"vault:v7:{signature}"}}
         )
 
-    monkeypatch.setattr("mettle.holder.httpx.stream", fake_stream)
+    opened = _serve_vault(monkeypatch, sign_in_vault)
     token_calls = 0
 
     def token_provider() -> str:
@@ -434,16 +444,25 @@ def test_vault_transit_signer_keeps_private_key_out_of_process_and_verifies_repl
     signature = signer.sign(message)
     vault_private_key.public_key().verify(signature, message)
     assert token_calls == 1
-    assert observed["method"] == "POST"
-    assert observed["url"] == ("https://vault.example/v1/transit/sign/mettle-holder")
-    assert observed["kwargs"]["headers"] == {"X-Vault-Token": "test-vault-token"}
-    assert observed["kwargs"]["follow_redirects"] is False
-    assert observed["kwargs"]["trust_env"] is False
-    assert isinstance(observed["kwargs"]["verify"], ssl.SSLContext)
-    assert base64.b64decode(observed["kwargs"]["json"]["input"]) == message
-    assert observed["kwargs"]["json"]["key_version"] == 7
+    request = observed[0]
+    assert request.method == "POST"
+    assert request.url == "https://vault.example/v1/transit/sign/mettle-holder"
+    assert request.headers["X-Vault-Token"] == "test-vault-token"
+    settings, client = opened[0]
+    assert settings["follow_redirects"] is False
+    assert settings["trust_env"] is False
+    assert isinstance(settings["verify"], ssl.SSLContext)
+    sent = json.loads(request.content)
+    assert base64.b64decode(sent["input"]) == message
+    assert sent["key_version"] == 7
     assert "_private_key" not in vars(signer)
     assert "test-vault-token" not in repr(vars(signer))
+
+    # One connection serves every signature until the signer is closed.
+    signer.sign(message)
+    assert len(opened) == 1
+    signer.close()
+    assert client.is_closed
 
 
 def test_vault_transit_signer_fails_closed_on_bad_signature_and_hides_response(
@@ -454,18 +473,16 @@ def test_vault_transit_signer_fails_closed_on_bad_signature_and_hides_response(
     diagnostic = "sensitive vault diagnostic"
     signature = base64.b64encode(wrong_key.sign(b"message")).decode("ascii")
 
-    @contextmanager
-    def fake_stream(method: str, url: str, **kwargs: Any) -> Iterator[httpx.Response]:
-        yield httpx.Response(
+    _serve_vault(
+        monkeypatch,
+        lambda _: httpx.Response(
             200,
             json={
                 "data": {"signature": f"vault:v1:{signature}"},
                 "warnings": [diagnostic],
             },
-            request=httpx.Request("POST", url),
-        )
-
-    monkeypatch.setattr("mettle.holder.httpx.stream", fake_stream)
+        ),
+    )
     signer = VaultTransitEd25519Signer(
         base_url="https://vault.example",
         mount_path="transit",
@@ -483,17 +500,14 @@ def test_vault_transit_signer_rejects_an_unexpected_key_version(
 ) -> None:
     private_key = Ed25519PrivateKey.generate()
 
-    @contextmanager
-    def fake_stream(method: str, url: str, **kwargs: Any) -> Iterator[httpx.Response]:
-        message = base64.b64decode(kwargs["json"]["input"], validate=True)
+    def sign_with_rotated_key(request: httpx.Request) -> httpx.Response:
+        message = base64.b64decode(json.loads(request.content)["input"], validate=True)
         signature = base64.b64encode(private_key.sign(message)).decode("ascii")
-        yield httpx.Response(
-            200,
-            json={"data": {"signature": f"vault:v8:{signature}"}},
-            request=httpx.Request(method, url),
+        return httpx.Response(
+            200, json={"data": {"signature": f"vault:v8:{signature}"}}
         )
 
-    monkeypatch.setattr("mettle.holder.httpx.stream", fake_stream)
+    _serve_vault(monkeypatch, sign_with_rotated_key)
     signer = VaultTransitEd25519Signer(
         base_url="https://vault.example",
         mount_path="transit",
@@ -559,12 +573,10 @@ def test_vault_transit_signer_sanitizes_transport_and_token_failures(
     with pytest.raises(HolderPolicyError, match="token is invalid"):
         build(lambda: "bad\ntoken").sign(b"message")
 
-    @contextmanager
-    def failed_stream(method: str, url: str, **kwargs: Any) -> Iterator[httpx.Response]:
+    def refuse_connection(_request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("sensitive transport diagnostic")
-        yield httpx.Response(500)  # pragma: no cover
 
-    monkeypatch.setattr("mettle.holder.httpx.stream", failed_stream)
+    _serve_vault(monkeypatch, refuse_connection)
     with pytest.raises(HolderPolicyError, match="request failed") as error:
         build().sign(b"message")
     assert "sensitive transport diagnostic" not in str(error.value)
@@ -575,17 +587,7 @@ def test_vault_transit_signer_bounds_response_before_parsing(
 ) -> None:
     private_key = Ed25519PrivateKey.generate()
 
-    @contextmanager
-    def oversized_stream(
-        method: str, url: str, **kwargs: Any
-    ) -> Iterator[httpx.Response]:
-        yield httpx.Response(
-            200,
-            content=b"x" * 32769,
-            request=httpx.Request(method, url),
-        )
-
-    monkeypatch.setattr("mettle.holder.httpx.stream", oversized_stream)
+    _serve_vault(monkeypatch, lambda _: httpx.Response(200, content=b"x" * 32769))
     signer = VaultTransitEd25519Signer(
         base_url="https://vault.example",
         mount_path="transit",

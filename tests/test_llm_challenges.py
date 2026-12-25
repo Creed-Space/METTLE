@@ -588,6 +588,9 @@ class TestInstalledSdkSignature:
     "hosted_env",
     [
         {"METTLE_ENVIRONMENT": "production"},
+        {"METTLE_ENVIRONMENT": "staging"},
+        {"METTLE_ENVIRONMENT": " Prod "},
+        {"METTLE_ENVIRONMENT": ""},
         {"RENDER": "true"},
         {"RENDER_SERVICE_ID": "srv-x"},
     ],
@@ -628,3 +631,70 @@ def test_cli_user_key_still_works_locally(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-user-own-key")
 
     assert llm_challenges._get_api_key() == "sk-ant-user-own-key"
+
+
+@pytest.mark.parametrize("environment", ["development", " Test "])
+def test_development_and_test_keep_the_operators_own_key(monkeypatch, environment):
+    from mettle import llm_challenges
+
+    for name in ("RENDER", "RENDER_SERVICE_ID", "METTLE_ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("METTLE_ENVIRONMENT", environment)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-user-own-key")
+
+    assert llm_challenges._get_api_key() == "sk-ant-user-own-key"
+
+
+def test_environment_set_only_in_settings_is_respected(monkeypatch):
+    """``.env`` reaches the settings object, not the process environment."""
+    from mettle import app_config, llm_challenges
+
+    for name in ("METTLE_ENVIRONMENT", "RENDER", "RENDER_SERVICE_ID"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-platform-sentinel")
+    monkeypatch.setattr(app_config.settings, "environment", "staging")
+
+    assert llm_challenges._get_api_key() is None
+
+
+@pytest.mark.parametrize("digits", [401, 5000])
+def test_enormous_model_score_fails_closed(digits):
+    text = '{"score": ' + "9" * digits + "}"
+    parsed = _parse_json_response(text) or {}
+    assert _bounded_score(parsed.get("score")) == 0.0
+
+
+@pytest.mark.asyncio
+@patch("mettle.llm_challenges._get_api_key", return_value="sk-ant-test")
+async def test_every_challenge_discloses_its_field_and_length_limit(_mock_key):
+    from mettle import llm_challenges
+
+    client = MagicMock()
+    client.messages.create = AsyncMock(return_value=_mock_message("not json"))
+    with patch.object(LLMChallengeGenerator, "_get_client", return_value=client):
+        with patch.object(llm_challenges, "is_available", return_value=True):
+            issued, _ = await generate_llm_challenges()
+
+    limit = llm_challenges.MAX_EVALUATED_CHARS
+    sent = llm_challenges._evaluation_messages("score", "x" * (limit + 50))
+    assert len(sent[1]["content"]) == limit
+    for challenge in issued["challenges"].values():
+        assert challenge["max_response_chars"] == limit
+        assert set(challenge["answer_format"]) == {"response"}
+
+
+@pytest.mark.asyncio
+@patch("mettle.llm_challenges._get_api_key", return_value="sk-ant-test")
+async def test_misnamed_field_is_reported_without_a_model_call(_mock_key):
+    client = MagicMock()
+    client.messages.create = AsyncMock()
+    with patch.object(LLMResponseEvaluator, "_get_client", return_value=client):
+        with patch("mettle.llm_challenges.is_available", return_value=True):
+            result = await evaluate_llm_challenges(
+                {"perspective_shift": {"answer": "text"}}, {}, 1000
+            )
+
+    detail = result["details"]["challenge_results"]["perspective_shift"]
+    assert detail["passed"] is False
+    assert detail["details"] == {"error": "missing_field", "field": "response"}
+    client.messages.create.assert_not_awaited()

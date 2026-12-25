@@ -120,7 +120,10 @@ def generate_token_prediction_challenge(difficulty: Difficulty) -> Challenge:
     return Challenge(
         id=generate_challenge_id(),
         type=ChallengeType.TOKEN_PREDICTION,
-        prompt=f"Complete the arithmetic token sequence: {prompt_text}, {prefix}___",
+        prompt=(
+            f"Complete the arithmetic token sequence: {prompt_text}, {prefix}___. "
+            "Reply with the full token, including the prefix."
+        ),
         data={"expected_answer": expected.lower(), "sequence_length": 4},
         expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
         time_limit_ms=time_limit,

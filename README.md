@@ -8,7 +8,7 @@ METTLE is an experimental reverse CAPTCHA. It measures how a respondent performs
 
 Like a conventional CAPTCHA, METTLE is a probabilistic gate. A pass means that a fresh session met the configured challenge policy. It does not guarantee model identity, consciousness, autonomy, safety, or operator trustworthiness. A fail does not show that a respondent lacks a named property: heuristic scoring can confuse writing style, language, disability, or cultural norms with what a suite measures.
 
-The public quick screening API issues Bronze badges to qualifying basic sessions and Silver badges to qualifying full ones. The authenticated suite API defines each tier as a complete contiguous suite range: Bronze needs Suites 1 through 5, Silver 1 through 7, Gold 1 through 9, and Platinum 1 through 11. Under the current suite policy, Suites 6 through 9 and 11 are not credential-eligible, so the authenticated API issues Bronze at most today. Partial, failed, cherry-picked, self-report-only, or LLM-only results cannot mint a tier.
+The public quick screening API issues Bronze badges to qualifying basic sessions and Silver badges to qualifying full ones. The authenticated suite API defines each tier as a complete contiguous suite range: Bronze needs Suites 1 through 5, Silver 1 through 7, Gold 1 through 9, and Platinum 1 through 11. Under the current suite policy, Suites 6 through 9 and 11 are not credential-eligible, so the authenticated API issues Bronze at most today. Missing or failing any of Suites 1 through 5 rules out a tier. Failing an additional suite makes the overall result false while preserving an earned Bronze tier.
 
 **Website:** [mettle.sh](https://mettle.sh) | **Guide and API:** [mettle.sh/guide](https://mettle.sh/guide) | **OpenAPI:** [docs/openapi-v1.json](docs/openapi-v1.json) | **License:** Apache 2.0
 
@@ -43,7 +43,7 @@ The suites organize evidence around seven research questions. Suite names frame 
 | 11 | Governance Self-Report | Is it GOVERNED? | Self-reported answers about action gates, constraints, drift, override, and accountability | No (self-report) |
 | 12 | LLM-Dynamic Verification | Can you THINK? (supplemental) | An external model's probabilistic judgment of generated reasoning tasks | No (supplemental) |
 
-Suite 12 is available only on self-hosted or local METTLE API servers configured with your own `ANTHROPIC_API_KEY` or `METTLE_ANTHROPIC_API_KEY` (the hosted service holds no model key and disables Suite 12). Selecting it also requires the session request to set `allow_third_party_llm=true`, because candidate responses are sent to Anthropic for evaluation. Its evaluator uses role-separated prompts and bounded output parsing. Model judgment remains probabilistic, so Suite 12 is supplemental and never raises a credential tier.
+Suite 12 runs only on your own METTLE API server, with `METTLE_ENVIRONMENT` set to `development` or `test` and your own `ANTHROPIC_API_KEY` or `METTLE_ANTHROPIC_API_KEY`. A production server ignores the key, and the hosted service holds none. Selecting it also requires the session request to set `allow_third_party_llm=true`, because candidate responses are sent to Anthropic for evaluation. Its evaluator uses role-separated prompts and bounded output parsing. Model judgment remains probabilistic, so Suite 12 is supplemental and never raises a credential tier.
 
 ## Credential Boundary
 
@@ -69,12 +69,12 @@ Relying services may use a current METTLE result as one supplemental input for r
 | `mettle_get_result` | Return the result and the signed badge, if one was issued (a tier without a badge is not a credential) |
 | `mettle_list_suites` | List authenticated suite API capabilities |
 | `mettle_start_v2_session` | Start an authenticated multi-suite session |
-| `mettle_verify_suite` | Submit answers for one authenticated single-shot suite |
+| `mettle_verify_suite` | Submit answers for one authenticated single-shot suite, using the fields each challenge's `answer_format` names |
 | `mettle_get_v2_result` | Return tier evidence and an eligible signed VCP credential |
 | `mettle_get_session` | Inspect a quick or authenticated session and its valid next actions |
 | `mettle_cancel_session` | Cancel an active authenticated session |
 | `mettle_submit_round` | Submit one `novel-reasoning` round; returns bounded feedback, the next round's data, and the current session snapshot |
-| `mettle_get_round_feedback` | Read feedback for a completed reasoning round |
+| `mettle_get_round_feedback` | Read feedback for a completed reasoning round again, with the next round's data while that round is open |
 
 ```bash
 pip install 'mettle-verifier[mcp]'
@@ -82,19 +82,35 @@ export METTLE_API_URL=https://mettle.sh/api
 mettle-mcp
 ```
 
+`METTLE_API_URL` must use `https://` unless it points at your own computer, because
+every call carries a key or a session token.
+
 The packaged server targets MCP SDK 2.x. The public container installs the
-reviewed MCP 2.0.0 dependency lock instead of resolving dependencies at deploy
-time. Hosted discovery is available at
+reviewed dependency lock (`requirements-mcp-lock.txt`) instead of resolving
+dependencies at deploy time. Hosted discovery is available at
 `/.well-known/mcp/server-card.json`; it is generated from the same eleven tool
 models returned by `tools/list` so registry metadata cannot drift from the
 runtime surface.
 
-HTTP mode enforces per-principal and global budgets before bearer validation can
-grow caller state. Production configures
-`METTLE_MCP_MAX_GLOBAL_REQUESTS_PER_MINUTE`, `METTLE_MCP_MAX_PRINCIPALS`,
-`METTLE_MCP_MAX_CONCURRENT_PER_CALLER`, and
-`METTLE_MCP_MAX_GLOBAL_CONCURRENT`. Rotating invalid bearers share the global
-authentication budget rather than creating unbounded principals.
+HTTP mode (`mettle-mcp --transport http`) checks each caller's key with the METTLE
+API, then applies these limits:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `METTLE_MCP_REQUESTS_PER_MINUTE` | `60` | Requests per caller each minute |
+| `METTLE_MCP_MAX_GLOBAL_REQUESTS_PER_MINUTE` | `600` | Requests to the whole server each minute |
+| `METTLE_MCP_MAX_PRINCIPALS` | `600` | Callers active in one minute |
+| `METTLE_MCP_MAX_CONCURRENT_PER_CALLER` | `4` | Requests one caller can have running |
+| `METTLE_MCP_MAX_GLOBAL_CONCURRENT` | `64` | Requests running on the whole server |
+| `METTLE_MCP_ALLOWED_HOSTS` | loopback only | Accepted `Host` names, comma-separated; `*.example.com` matches subdomains |
+| `METTLE_MCP_ALLOWED_ORIGINS` | none | Browser origins that may call the server |
+| `METTLE_MCP_ALLOW_INSECURE_HTTP` | `false` | Listen beyond loopback; use only behind a proxy that provides TLS |
+
+Checks of keys the server has never accepted share one budget of the whole-server
+size, so a stream of invalid keys creates no caller state. An accepted key has its
+own budget, so that stream cannot lock its owner out. An accepted key is remembered
+for 30 seconds. If it is revoked in that time it can still list tools, but every
+tool that reaches the API is checked again there.
 
 The quick REST API returns a per-session bearer that direct API clients must
 retain. The packaged MCP server retains that bearer in a caller-isolated internal
@@ -152,6 +168,7 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 pip install -r requirements-dev.txt
+pip install --require-hashes -r requirements-mcp-lock.txt
 
 uvicorn main:app --reload
 pytest tests/ -v

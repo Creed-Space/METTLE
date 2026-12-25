@@ -23,6 +23,7 @@ import os
 import re
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from mcp.server import Server, ServerRequestContext
@@ -40,7 +41,9 @@ from mettle import __version__
 from mettle.mcp_context import caller_api_key, caller_principal, http_request_active
 from mettle.mcp_contract import (
     CONTROL_OUTPUT_SCHEMA,
+    MissingApiKeyError,
     ToolResponse,
+    UpstreamResponseError,
     failure,
     normalize_status,
     receipt,
@@ -91,7 +94,7 @@ async def api_call(
     effective_api_key = request_key or API_KEY
     if auth:
         if not effective_api_key:
-            raise RuntimeError(
+            raise MissingApiKeyError(
                 "METTLE_API_KEY is required for the METTLE v2 (suites/tiers/attestation) endpoints"
             )
         headers["Authorization"] = f"Bearer {effective_api_key}"
@@ -115,9 +118,14 @@ async def api_call(
         raise ValueError("Unsupported HTTP method")
 
     response.raise_for_status()
-    return (
-        {} if response.status_code == 204 or not response.content else response.json()
-    )
+    if response.status_code == 204 or not response.content:
+        return {}
+    try:
+        return response.json()
+    except ValueError as exc:
+        # Decoding errors are ValueErrors too, and would otherwise read as a
+        # caller mistake.
+        raise UpstreamResponseError("Session authority sent invalid JSON") from exc
 
 
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -139,6 +147,13 @@ def _safe_id(value: object, what: str) -> str:
     return value
 
 
+def _required(arguments: dict[str, Any], name: str) -> Any:
+    """Return a required argument, so its absence reads as a caller error."""
+    if name not in arguments:
+        raise ValueError(f"missing required argument: {name}")
+    return arguments[name]
+
+
 def _round_number(value: object) -> int:
     """Validate a round before interpolating it into an authenticated URL."""
     if type(value) is not int or not 1 <= value <= 5:
@@ -153,7 +168,7 @@ def _session_token_key(session_id: str) -> tuple[str, str]:
 def _remember_session_token(session_id: str, token: str) -> None:
     """Keep a per-caller session credential outside model-visible content."""
     if not isinstance(token, str) or not token:
-        raise ValueError("Session authority did not return a usable token")
+        raise UpstreamResponseError("Session authority did not return a usable token")
     now = time.monotonic()
     expired = [key for key, (_, expiry) in _session_tokens.items() if expiry <= now]
     for key in expired:
@@ -174,6 +189,16 @@ def _get_session_token(session_id: str, *, consume: bool = False) -> str:
         _session_tokens.pop(key, None)
         raise ValueError("Unknown or expired session for this MCP caller")
     return record[0]
+
+
+def _session_profile(arguments: dict[str, Any], session_id: str) -> str:
+    """Return the requested profile, or the one this caller's session belongs to."""
+    requested = arguments.get("profile")
+    if requested is not None:
+        return str(requested)
+    record = _session_tokens.get(_session_token_key(session_id))
+    held = record is not None and record[1] > time.monotonic()
+    return "quick" if held else "authenticated"
 
 
 # === MCP Tools ===
@@ -332,7 +357,9 @@ async def list_tools() -> list[Tool]:
             name="mettle_verify_suite",
             description=(
                 "Submit one single-shot suite and return the result plus current "
-                "session snapshot. Multi-round suites use mettle_submit_round."
+                "session snapshot. Each suite's challenge data has an "
+                "answer_format object that names the fields to put in answers. "
+                "Multi-round suites use mettle_submit_round."
             ),
             input_schema={
                 "type": "object",
@@ -340,7 +367,15 @@ async def list_tools() -> list[Tool]:
                 "properties": {
                     "session_id": {"type": "string", "minLength": 1, "maxLength": 64},
                     "suite": {"type": "string", "minLength": 1, "maxLength": 64},
-                    "answers": {"type": "object"},
+                    "answers": {
+                        "type": "object",
+                        "description": (
+                            "One object per challenge, keyed by challenge name, "
+                            "with the fields that challenge's answer_format names. "
+                            "A result with error missing_field names a field that "
+                            "was left out."
+                        ),
+                    },
                 },
                 "required": ["session_id", "suite", "answers"],
             },
@@ -376,7 +411,9 @@ async def list_tools() -> list[Tool]:
             name="mettle_get_session",
             description=(
                 "Inspect a quick or authenticated session using its non-secret "
-                "handle. Defaults to the authenticated profile."
+                "handle. Use it to recover after a lost response: a quick session "
+                "in progress returns its current challenge again, and its clock "
+                "keeps running."
             ),
             input_schema={
                 "type": "object",
@@ -386,7 +423,10 @@ async def list_tools() -> list[Tool]:
                     "profile": {
                         "type": "string",
                         "enum": ["quick", "authenticated"],
-                        "default": "authenticated",
+                        "description": (
+                            "Defaults to quick for a quick session you started "
+                            "here, otherwise authenticated."
+                        ),
                     },
                 },
                 "required": ["session_id"],
@@ -419,7 +459,8 @@ async def list_tools() -> list[Tool]:
             name="mettle_submit_round",
             description=(
                 "Submit one novel-reasoning round and return bounded feedback, the "
-                "next round data, and the current session snapshot."
+                "next round data, and the current session snapshot. Put one entry "
+                "per challenge in answers, using the fields its answer_format names."
             ),
             input_schema={
                 "type": "object",
@@ -427,7 +468,15 @@ async def list_tools() -> list[Tool]:
                 "properties": {
                     "session_id": {"type": "string", "minLength": 1, "maxLength": 64},
                     "round_num": {"type": "integer", "minimum": 1, "maximum": 5},
-                    "answers": {"type": "object"},
+                    "answers": {
+                        "type": "object",
+                        "description": (
+                            "One object per challenge, keyed by challenge name, "
+                            "with the fields that challenge's answer_format names. "
+                            "A result with error missing_field names a field that "
+                            "was left out."
+                        ),
+                    },
                 },
                 "required": ["session_id", "round_num", "answers"],
             },
@@ -438,7 +487,11 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="mettle_get_round_feedback",
-            description="Read the recorded feedback for one completed novel-reasoning round.",
+            description=(
+                "Read the recorded feedback for one completed novel-reasoning round. "
+                "For the latest round of an open session it also returns "
+                "next_round_data, so a lost response can be recovered."
+            ),
             input_schema={
                 "type": "object",
                 "additionalProperties": False,
@@ -489,7 +542,9 @@ def _authenticated_snapshot(
         "created_at": data.get("created_at"),
         "expires_at": data.get("expires_at"),
         "elapsed_ms": data.get("elapsed_ms"),
+        "time_budget_ms": data.get("time_budget_ms"),
         "challenges": data.get("challenges"),
+        "current_challenge": data.get("current_challenge"),
     }
 
 
@@ -542,14 +597,15 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
             )
 
         if name == "mettle_answer_challenge":
-            session_id = _safe_id(arguments["session_id"], "session_id")
+            session_id = _safe_id(_required(arguments, "session_id"), "session_id")
+            challenge_id = _required(arguments, "challenge_id")
             data = await api_call(
                 "/session/answer",
                 "POST",
                 {
                     "session_id": session_id,
-                    "challenge_id": arguments["challenge_id"],
-                    "answer": arguments["answer"],
+                    "challenge_id": challenge_id,
+                    "answer": _required(arguments, "answer"),
                 },
                 session_token=_get_session_token(session_id),
             )
@@ -582,13 +638,13 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
                 mutation_receipt=receipt(
                     name,
                     session_id=session_id,
-                    challenge_id=arguments["challenge_id"],
+                    challenge_id=challenge_id,
                     accepted=True,
                 ),
             )
 
         if name == "mettle_get_result":
-            session_id = _safe_id(arguments["session_id"], "session_id")
+            session_id = _safe_id(_required(arguments, "session_id"), "session_id")
             data = await api_call(
                 f"/session/{session_id}/result",
                 session_token=_get_session_token(session_id),
@@ -668,13 +724,14 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
             )
 
         if name == "mettle_verify_suite":
-            session_id = _safe_id(arguments["session_id"], "session_id")
-            suite = _safe_id(arguments["suite"], "suite")
+            session_id = _safe_id(_required(arguments, "session_id"), "session_id")
+            suite = _safe_id(_required(arguments, "suite"), "suite")
+            answers = _required(arguments, "answers")
             status_data = await _authenticated_status(session_id)
             data = await api_call(
                 f"/mettle/sessions/{session_id}/verify",
                 "POST",
-                {"suite": suite, "answers": arguments["answers"]},
+                {"suite": suite, "answers": answers},
                 auth=True,
             )
             completed = list(status_data.get("suites_completed", []))
@@ -704,7 +761,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
             )
 
         if name == "mettle_get_v2_result":
-            session_id = _safe_id(arguments["session_id"], "session_id")
+            session_id = _safe_id(_required(arguments, "session_id"), "session_id")
             include_vcp = arguments.get("include_vcp", True)
             data = await api_call(
                 f"/mettle/sessions/{session_id}/result",
@@ -746,8 +803,8 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
             )
 
         if name == "mettle_get_session":
-            session_id = _safe_id(arguments["session_id"], "session_id")
-            profile = arguments.get("profile", "authenticated")
+            session_id = _safe_id(_required(arguments, "session_id"), "session_id")
+            profile = _session_profile(arguments, session_id)
             if profile == "quick":
                 data = await api_call(
                     f"/session/{session_id}",
@@ -756,6 +813,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
                 snapshot = _quick_snapshot(
                     session_id,
                     status=data.get("status"),
+                    current_challenge=data.get("current_challenge"),
                     completed_challenges=data.get("completed_challenges"),
                     total_challenges=data.get("total_challenges"),
                 )
@@ -773,7 +831,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
             )
 
         if name == "mettle_cancel_session":
-            session_id = _safe_id(arguments["session_id"], "session_id")
+            session_id = _safe_id(_required(arguments, "session_id"), "session_id")
             await api_call(
                 f"/mettle/sessions/{session_id}",
                 "DELETE",
@@ -797,13 +855,14 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
             )
 
         if name == "mettle_submit_round":
-            session_id = _safe_id(arguments["session_id"], "session_id")
-            round_num = _round_number(arguments["round_num"])
+            session_id = _safe_id(_required(arguments, "session_id"), "session_id")
+            round_num = _round_number(_required(arguments, "round_num"))
+            answers = _required(arguments, "answers")
             status_data = await _authenticated_status(session_id)
             data = await api_call(
                 f"/mettle/sessions/{session_id}/rounds/{round_num}/answer",
                 "POST",
-                {"answers": arguments["answers"]},
+                {"answers": answers},
                 auth=True,
             )
             completed = list(status_data.get("suites_completed", []))
@@ -839,8 +898,8 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
             )
 
         if name == "mettle_get_round_feedback":
-            session_id = _safe_id(arguments["session_id"], "session_id")
-            round_num = _round_number(arguments["round_num"])
+            session_id = _safe_id(_required(arguments, "session_id"), "session_id")
+            round_num = _round_number(_required(arguments, "round_num"))
             data = await api_call(
                 f"/mettle/sessions/{session_id}/rounds/{round_num}/feedback",
                 auth=True,
@@ -857,7 +916,23 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
 
         raise ValueError("Unknown MCP tool")
     except Exception as exc:
-        return failure(name, exc)
+        raw_sid = arguments.get("session_id") if isinstance(arguments, dict) else None
+        safe_sid = (
+            raw_sid if isinstance(raw_sid, str) and _ID_RE.fullmatch(raw_sid) else None
+        )
+        profile = None
+        if name == "mettle_get_session" and safe_sid:
+            profile = _session_profile(arguments, safe_sid)
+        return failure(
+            name,
+            exc,
+            session_id=safe_sid,
+            profile=profile,
+            signed_result=(
+                name == "mettle_get_v2_result"
+                and arguments.get("include_vcp", True) is not False
+            ),
+        )
 
 
 async def _handle_list_tools(
@@ -930,7 +1005,19 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     """Console-script entry point (``mettle-mcp``)."""
-    args = build_arg_parser().parse_args(argv)
+    parser = build_arg_parser()
+    args = parser.parse_args(argv)
+
+    # Every call carries an API key or a session token, so none may travel in the
+    # clear. The HTTP transport already refused such an address, once per request.
+    address = urlsplit(API_URL)
+    if address.scheme != "https":
+        from mettle._http import is_loopback_host
+
+        if address.scheme != "http" or not is_loopback_host(address.hostname or ""):
+            parser.error(
+                "METTLE_API_URL must use https:// unless it points at this computer"
+            )
 
     if args.transport == "http":
         # Imported lazily: the http extras (starlette/uvicorn) are only needed

@@ -48,13 +48,17 @@ from mettle.api_models import (
 from mettle.auth import AuthenticatedUser, require_authenticated_user
 from mettle.app_config import settings
 from mettle.challenge_adapter import SUITE_REGISTRY
+from mettle.errors import error_responses
 from mettle.llm_challenges import is_available as llm_challenges_available
 from mettle.presence import issuer_signed_session_presence
 from mettle.rate_limit import CREDENTIAL_STATUS_RATE_LIMIT, limiter
 from redis.exceptions import RedisError
 
 from mettle.session_manager import (
+    SessionBusyError,
+    SessionForbiddenError,
     SessionManager,
+    SessionNotFoundError,
     SessionRateLimitError,
     _compute_session_elapsed_ms,
 )
@@ -124,11 +128,37 @@ async def _require_credential_issuance_dependencies(request: Request) -> None:
 # Type alias for session manager dependency
 MettleManager = Annotated[SessionManager, Depends(get_session_manager)]
 
+_AUTH_ERRORS = {401: "API key missing or invalid"}
+_SESSION_ERRORS = _AUTH_ERRORS | {
+    403: "The session belongs to another API key",
+    404: "Session not found or expired",
+    503: "Session storage is temporarily unavailable",
+}
+_SUBMISSION_ERRORS = _SESSION_ERRORS | {
+    400: "The session, suite, round or answer cannot be accepted in its current state",
+    409: "Another request for this session is still being processed",
+}
+
+
+def _session_busy(resource: str = "session") -> HTTPException:
+    """Report a held transition lock as the temporary conflict it is."""
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail=(
+            f"Another request for this {resource} is still being processed; "
+            "try again in a moment"
+        ),
+    )
+
 
 # ---- Suite Information ----
 
 
-@router.get("/suites", response_model=list[SuiteInfoResponse])
+@router.get(
+    "/suites",
+    response_model=list[SuiteInfoResponse],
+    responses=error_responses(_AUTH_ERRORS),
+)
 async def list_suites(_user: AuthUser) -> list[SuiteInfoResponse]:
     """List all available suites."""
     suites = []
@@ -149,7 +179,11 @@ async def list_suites(_user: AuthUser) -> list[SuiteInfoResponse]:
     return suites
 
 
-@router.get("/suites/{suite_name}", response_model=SuiteInfoResponse)
+@router.get(
+    "/suites/{suite_name}",
+    response_model=SuiteInfoResponse,
+    responses=error_responses(_AUTH_ERRORS | {404: "Suite not found"}),
+)
 async def get_suite_info(
     _user: AuthUser, suite_name: str = Path(description="Suite name")
 ) -> SuiteInfoResponse:
@@ -180,11 +214,14 @@ async def get_suite_info(
     "/sessions",
     response_model=CreateSessionResponse,
     status_code=status.HTTP_201_CREATED,
-    responses={
-        status.HTTP_429_TOO_MANY_REQUESTS: {
-            "description": "Active-session or hourly creation quota exceeded"
+    responses=error_responses(
+        _AUTH_ERRORS
+        | {
+            400: "Unknown, duplicate or unavailable suites",
+            429: "Active-session or hourly creation quota exceeded",
+            503: "Session storage is temporarily unavailable",
         }
-    },
+    ),
 )
 async def create_session(
     request: CreateSessionRequest, user: AuthUser, mgr: MettleManager
@@ -249,18 +286,26 @@ async def create_session(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
         ) from e
     except Exception as e:
-        logger.error(f"Failed to create METTLE session: {e}", exc_info=True)
+        logger.error("METTLE session creation failed", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to create session",
         ) from e
 
 
-@router.get("/sessions/{session_id}", response_model=SessionStatusResponse)
+@router.get(
+    "/sessions/{session_id}",
+    response_model=SessionStatusResponse,
+    responses=error_responses(_SESSION_ERRORS),
+)
 async def get_session_status(
     user: AuthUser, mgr: MettleManager, session_id: str = Path(description="Session ID")
 ) -> SessionStatusResponse:
-    """Get current status of an authenticated screening session."""
+    """Get current status of an authenticated screening session.
+
+    A session whose time budget has run out reports `expired`, even if nothing
+    has been submitted since.
+    """
     session = await mgr.get_session(session_id)
 
     if session is None:
@@ -273,6 +318,7 @@ async def get_session_status(
             status_code=status.HTTP_403_FORBIDDEN, detail="Not your session"
         )
 
+    session = await mgr.settle_time_budget(session)
     elapsed_ms = _compute_session_elapsed_ms(session)
 
     return SessionStatusResponse(
@@ -295,15 +341,31 @@ async def get_session_status(
             else None
         ),
         elapsed_ms=elapsed_ms,
+        time_budget_ms=session.get("time_budget_ms"),
+        current_challenge=await mgr.outstanding_challenge(session),
     )
 
 
-@router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/sessions/{session_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=error_responses(
+        _AUTH_ERRORS
+        | {
+            404: "Session not found, already finished, or not yours",
+            409: "Another request for this session is still being processed",
+            503: "Session storage is temporarily unavailable",
+        }
+    ),
+)
 async def cancel_session(
     user: AuthUser, mgr: MettleManager, session_id: str = Path(description="Session ID")
 ) -> None:
     """Cancel an active authenticated screening session."""
-    success = await mgr.cancel_session(session_id, user.user_id)
+    try:
+        success = await mgr.cancel_session(session_id, user.user_id)
+    except SessionBusyError as e:
+        raise _session_busy() from e
 
     if not success:
         raise HTTPException(
@@ -320,7 +382,11 @@ async def cancel_session(
 # ---- Single-Shot Suites (every suite except Suite 10) ----
 
 
-@router.post("/sessions/{session_id}/verify", response_model=VerifyResponse)
+@router.post(
+    "/sessions/{session_id}/verify",
+    response_model=VerifyResponse,
+    responses=error_responses(_SUBMISSION_ERRORS),
+)
 async def verify_single_shot(
     request: VerifyRequest,
     user: AuthUser,
@@ -332,23 +398,13 @@ async def verify_single_shot(
     Evaluates the submitted answers against server-stored correct answers.
     """
     try:
-        # Verify session ownership
-        session = await mgr.get_session(session_id)
-        if session is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Session not found or expired",
-            )
-        if session["user_id"] != user.user_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="Not your session"
-            )
-
+        # Single locked Redis read + ownership check inside SessionManager.
         result = await mgr.verify_single_shot(
             session_id,
             request.suite,
             request.answers,
             request.presence_proof.model_dump() if request.presence_proof else None,
+            expected_user_id=user.user_id,
         )
 
         logger.info(
@@ -375,6 +431,18 @@ async def verify_single_shot(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="METTLE session storage temporarily unavailable",
         ) from e
+    except SessionNotFoundError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Session not found or expired",
+        ) from e
+    except SessionForbiddenError as e:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not your session",
+        ) from e
+    except SessionBusyError as e:
+        raise _session_busy() from e
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
@@ -382,7 +450,7 @@ async def verify_single_shot(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"METTLE verification failed: {e}", exc_info=True)
+        logger.error("METTLE verification failed", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Verification failed",
@@ -395,6 +463,7 @@ async def verify_single_shot(
 @router.post(
     "/sessions/{session_id}/rounds/{round_num}/answer",
     response_model=RoundFeedbackResponse,
+    responses=error_responses(_SUBMISSION_ERRORS),
 )
 async def submit_round_answer(
     request: RoundAnswerRequest,
@@ -409,23 +478,13 @@ async def submit_round_answer(
     the final round, the next round's data.
     """
     try:
-        # Verify session ownership
-        session = await mgr.get_session(session_id)
-        if session is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Session not found or expired",
-            )
-        if session["user_id"] != user.user_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="Not your session"
-            )
-
+        # Single locked Redis read + ownership check inside SessionManager.
         result = await mgr.submit_round_answer(
             session_id,
             round_num,
             request.answers,
             request.presence_proof.model_dump() if request.presence_proof else None,
+            expected_user_id=user.user_id,
         )
 
         return RoundFeedbackResponse(
@@ -444,6 +503,18 @@ async def submit_round_answer(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="METTLE session storage temporarily unavailable",
         ) from e
+    except SessionNotFoundError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Session not found or expired",
+        ) from e
+    except SessionForbiddenError as e:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not your session",
+        ) from e
+    except SessionBusyError as e:
+        raise _session_busy() from e
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
@@ -451,21 +522,32 @@ async def submit_round_answer(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"METTLE round submission failed: {e}", exc_info=True)
+        logger.error("METTLE round submission failed", exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Round submission failed",
         ) from e
 
 
-@router.get("/sessions/{session_id}/rounds/{round_num}/feedback")
+@router.get(
+    "/sessions/{session_id}/rounds/{round_num}/feedback",
+    responses=error_responses(
+        _SESSION_ERRORS
+        | {404: "Session not found or expired, or round not yet completed"}
+    ),
+)
 async def get_round_feedback(
     user: AuthUser,
     mgr: MettleManager,
     session_id: str = Path(description="Session ID"),
     round_num: int = Path(ge=1, le=5, description="Round number"),
 ) -> dict[str, Any]:
-    """Get feedback for a completed round."""
+    """Get feedback for a completed round.
+
+    For the latest round of an open session, `next_round_data` repeats the round
+    already issued, so a client whose last response was lost can carry on. Its
+    clock is not reset. It is null in every other case.
+    """
 
     session = await mgr.get_session(session_id)
     if session is None:
@@ -477,7 +559,8 @@ async def get_round_feedback(
             status_code=status.HTTP_403_FORBIDDEN, detail="Not your session"
         )
 
-    feedback = await mgr.get_round_feedback(session_id, round_num)
+    session = await mgr.settle_time_budget(session)
+    feedback = await mgr.get_round_feedback(session_id, round_num, session=session)
     if feedback is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -494,6 +577,12 @@ async def get_round_feedback(
     "/credentials/status",
     response_model=CredentialStatusResponse,
     summary="Check Credential Revocation Status",
+    responses=error_responses(
+        {
+            429: "Per-minute status limit reached",
+            503: "Credential revocation service is unavailable",
+        }
+    ),
 )
 @limiter.limit(CREDENTIAL_STATUS_RATE_LIMIT)
 async def get_credential_status(
@@ -532,7 +621,17 @@ async def get_credential_status(
 # ---- Results ----
 
 
-@router.get("/sessions/{session_id}/result", response_model=SessionResultResponse)
+@router.get(
+    "/sessions/{session_id}/result",
+    response_model=SessionResultResponse,
+    responses=error_responses(
+        _SESSION_ERRORS
+        | {
+            400: "Session not completed",
+            503: "Session storage or credential issuance is temporarily unavailable",
+        }
+    ),
+)
 async def get_session_result(
     user: AuthUser,
     mgr: MettleManager,
@@ -560,7 +659,8 @@ async def get_session_result(
             status_code=status.HTTP_403_FORBIDDEN, detail="Not your session"
         )
 
-    result = await mgr.get_result(session_id)
+    session = await mgr.settle_time_budget(session)
+    result = await mgr.get_result(session_id, session=session)
     if result is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -663,6 +763,13 @@ async def get_session_result(
     "/presentation-challenges",
     response_model=PresentationChallengeResponse,
     status_code=status.HTTP_201_CREATED,
+    responses=error_responses(
+        _AUTH_ERRORS
+        | {
+            429: "Presentation challenge rate limit exceeded",
+            503: "Presentation storage is temporarily unavailable",
+        }
+    ),
 )
 async def create_presentation_challenge(
     request: PresentationChallengeRequest,
@@ -693,6 +800,14 @@ async def create_presentation_challenge(
 @router.post(
     "/presentations/verify",
     response_model=PresentationVerifyResponse,
+    responses=error_responses(
+        _AUTH_ERRORS
+        | {
+            400: "The credential, its binding, the challenge or the signature is invalid",
+            409: "Another request for this challenge is still being processed",
+            503: "Credential verification, revocation or storage is unavailable",
+        }
+    ),
 )
 async def verify_credential_presentation(
     request: PresentationVerifyRequest,
@@ -758,6 +873,8 @@ async def verify_credential_presentation(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="METTLE presentation storage temporarily unavailable",
         ) from exc
+    except SessionBusyError as exc:
+        raise _session_busy("presentation challenge") from exc
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

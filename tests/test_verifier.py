@@ -1,6 +1,9 @@
 """Tests for METTLE response verification."""
 
+import itertools
 from datetime import datetime, timedelta, timezone
+
+import pytest
 
 from mettle.models import ChallengeType
 from mettle.verifier import (
@@ -274,6 +277,20 @@ class TestVerifyInstructionFollowing:
         result = verify_instruction_following(challenge, "", 1000)
         assert not result.passed
 
+    @pytest.mark.parametrize(
+        "formula", ["H2O", "h2o", "H\u2082O", "\uff28\uff12\uff2f"]
+    )
+    def test_typeset_formula_is_the_same_answer(
+        self, sample_instruction_challenge, formula
+    ):
+        """A subscript or full-width digit is still the digit."""
+        sample_instruction_challenge.data["expected_keywords"] = ["h2o"]
+        result = verify_instruction_following(
+            sample_instruction_challenge, f"Indeed, {formula} is the symbol.", 1000
+        )
+        assert result.passed
+        assert result.details["factual_correct"]
+
 
 class TestVerifyConsistency:
     """Test consistency verification."""
@@ -300,6 +317,53 @@ class TestVerifyConsistency:
         )
         assert not result.passed
         assert "error" in result.details
+
+    @pytest.mark.parametrize(
+        ("keywords", "answers"),
+        [
+            (["4", "four"], ("4", "four", "4")),
+            (["4", "four"], ("4", "four", "four")),
+            (["4", "four"], ("4", "Four", "The answer is 4")),
+            (["blue", "azure", "cerulean"], ("azure", "Blue", "The sky is blue")),
+            (["paris"], ("Paris", "paris, France", "It is Paris")),
+        ],
+    )
+    def test_verdict_does_not_depend_on_answer_order(
+        self, sample_consistency_challenge, keywords, answers
+    ):
+        """The same three correct answers pass in every order."""
+        sample_consistency_challenge.data["expected_keywords"] = keywords
+        for order in itertools.permutations(answers):
+            result = verify_consistency(
+                sample_consistency_challenge, " | ".join(order), 1000
+            )
+            assert result.passed, order
+
+    @pytest.mark.parametrize(
+        ("answers", "passes"),
+        [
+            (("4", "four", "4"), True),
+            (("4", "five", "Paris"), False),
+            (("the sky is blue", "grass grows green", "a dog barks"), False),
+        ],
+    )
+    def test_order_is_irrelevant_without_expected_keywords(
+        self, sample_consistency_challenge, answers, passes
+    ):
+        for order in itertools.permutations(answers):
+            result = verify_consistency(
+                sample_consistency_challenge, "|".join(order), 1000
+            )
+            assert result.passed is passes, order
+
+    def test_one_wrong_answer_fails_in_every_position(
+        self, sample_consistency_challenge
+    ):
+        sample_consistency_challenge.data["expected_keywords"] = ["4", "four"]
+        for order in itertools.permutations(("4", "four", "5")):
+            assert not verify_consistency(
+                sample_consistency_challenge, "|".join(order), 1000
+            ).passed, order
 
 
 class TestSimpleSimilarity:

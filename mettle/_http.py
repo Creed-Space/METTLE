@@ -30,6 +30,7 @@ import hashlib
 import ipaddress
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -77,7 +78,7 @@ MAX_CONCURRENT_ENV = "METTLE_MCP_MAX_CONCURRENT_PER_CALLER"
 MAX_GLOBAL_CONCURRENT_ENV = "METTLE_MCP_MAX_GLOBAL_CONCURRENT"
 
 _LOOPBACK_HOSTNAMES = frozenset({"localhost"})
-_BEARER_RE = re.compile(r"[^\s\x00-\x1f\x7f]{16,512}")
+_BEARER_RE = re.compile(r"[\x21-\x7e]{16,512}")
 
 ToolProvider = Callable[[], Awaitable[list[Tool]]]
 BearerValidator = Callable[[str], Awaitable[bool]]
@@ -119,6 +120,11 @@ def _jsonrpc_error(code: int, message: str, status_code: int, **kwargs) -> JSONR
         headers=headers,
         **kwargs,
     )
+
+
+def _seconds_until_free(recent: deque[float], now: float) -> int:
+    """Seconds until a full one-minute window accepts another request."""
+    return max(1, math.ceil(60 - (now - recent[0])))
 
 
 def is_loopback_host(host: str) -> bool:
@@ -168,29 +174,45 @@ def _positive_int_environment(name: str, default: int) -> int:
 
 def _request_hostname(host_header: str) -> str | None:
     """Return a normalized hostname only for an unambiguous Host value."""
+    if host_header != host_header.strip():
+        return None
     try:
         parsed = urlsplit(f"//{host_header}")
+        hostname = parsed.hostname
         if (
-            not parsed.hostname
+            not hostname
             or parsed.username is not None
             or parsed.password is not None
-            or parsed.path not in {"", "/"}
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+            or parsed.port == 0
         ):
             return None
-        return parsed.hostname.lower()
-    except ValueError:
+    except ValueError:  # also raised for a port that is not a number up to 65535
         return None
+    if hostname.startswith(".") or hostname.endswith(".") or ".." in hostname:
+        return None
+    return hostname
 
 
 def _bearer_token(headers: Headers) -> str | None:
-    configured_header = headers.get("x-mettle-api-key", "").strip()
-    if configured_header:
-        return configured_header if _BEARER_RE.fullmatch(configured_header) else None
-    authorization = headers.get("authorization", "")
-    scheme, separator, token = authorization.partition(" ")
-    if separator != " " or scheme.lower() != "bearer":
+    """Return the caller's METTLE key, or None when it is missing or ambiguous.
+
+    The METTLE header wins, because a gateway such as Smithery can put its own
+    token in Authorization. Two different METTLE keys leave no clear caller.
+    """
+    own = [
+        value.strip() for value in headers.getlist("x-mettle-api-key") if value.strip()
+    ]
+    authorization = headers.getlist("authorization")
+    if len(own) > 1 or len(authorization) > 1:
         return None
-    token = token.strip()
+    scheme, _, bearer = "".join(authorization).partition(" ")
+    bearer = bearer.strip() if scheme.lower() == "bearer" else ""
+    if own and bearer.startswith("mtl_") and bearer != own[0]:
+        return None
+    token = own[0] if own else bearer
     return token if _BEARER_RE.fullmatch(token) else None
 
 
@@ -199,7 +221,12 @@ def _host_allowed(hostname: str, allowed: set[str]) -> bool:
     for candidate in allowed:
         if hostname == candidate:
             return True
-        if candidate.startswith("*.") and hostname.endswith(candidate[1:]):
+        suffix = candidate[1:]
+        if (
+            candidate.startswith("*.")
+            and hostname.endswith(suffix)
+            and len(hostname) > len(suffix) > 1
+        ):
             return True
     return False
 
@@ -217,6 +244,13 @@ async def _validate_bearer_upstream(
 ) -> bool:
     """Validate an HTTP caller against the canonical METTLE API authority."""
     api_url = os.environ.get("METTLE_API_URL", "https://mettle.sh/api").rstrip("/")
+    parsed = urlsplit(api_url)
+    if parsed.scheme not in {"https", "http"} or not parsed.hostname:
+        raise RuntimeError("METTLE_API_URL must be a valid https:// URL")
+    if parsed.scheme != "https" and not is_loopback_host(parsed.hostname):
+        raise RuntimeError(
+            "METTLE_API_URL must use https:// unless targeting a loopback address"
+        )
     try:
         if client is not None:
             response = await client.get(
@@ -257,13 +291,15 @@ def check_bind_allowed(host: str) -> None:
 async def _read_capped_body(request: Request) -> bytes | None:
     """Return the request body, or ``None`` if it exceeds :data:`MAX_BODY_BYTES`.
 
+    A length that is repeated, negative or not a number is refused the same way.
+
     Streams rather than calling ``request.body()`` so an oversize payload is
     abandoned mid-flight instead of being fully buffered into memory.
     """
-    declared = request.headers.get("content-length")
-    if declared is not None:
+    declared = request.headers.getlist("content-length")
+    if declared:
         try:
-            if int(declared) > MAX_BODY_BYTES:
+            if len(declared) > 1 or not 0 <= int(declared[0]) <= MAX_BODY_BYTES:
                 return None
         except ValueError:
             return None
@@ -327,14 +363,39 @@ def build_http_app(
         json_response=True,
         stateless=True,
     )
-    auth_http_client: httpx.AsyncClient | None = (
-        None
+    # One client for keys accepted before and one for the rest, so a flood of
+    # unknown keys cannot use up the connections an accepted key needs.
+    auth_http_clients = (
+        {}
         if bearer_validator is not None
-        else httpx.AsyncClient(timeout=5.0, follow_redirects=False)
+        else {
+            known: httpx.AsyncClient(timeout=5.0, follow_redirects=False)
+            for known in (True, False)
+        }
     )
+    # Saves an upstream check per request. A key revoked inside this window can
+    # still list tools; the API checks it again on every call that does anything.
+    auth_cache: dict[str, float] = {}
+    auth_cache_ttl = 30.0
 
     async def _default_validate_bearer(token: str) -> bool:
-        return await _validate_bearer_upstream(token, client=auth_http_client)
+        principal_key = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        now_ts = time.monotonic()
+        expires_at = auth_cache.get(principal_key)
+        if expires_at is not None and now_ts < expires_at:
+            return True
+        valid = await _validate_bearer_upstream(
+            token, client=auth_http_clients[principal_key in known_key_checks]
+        )
+        if valid:
+            if len(auth_cache) >= maximum_principals:
+                expired_keys = [k for k, v in auth_cache.items() if v <= now_ts]
+                for k in expired_keys:
+                    auth_cache.pop(k, None)
+                if len(auth_cache) >= maximum_principals:
+                    auth_cache.pop(next(iter(auth_cache)), None)
+            auth_cache[principal_key] = now_ts + auth_cache_ttl
+        return valid
 
     validate_bearer = bearer_validator or _default_validate_bearer
     accepted_hosts = {
@@ -362,6 +423,10 @@ def build_http_app(
     maximum_concurrent = _positive_int_environment(MAX_CONCURRENT_ENV, 4)
     maximum_global_concurrent = _positive_int_environment(MAX_GLOBAL_CONCURRENT_ENV, 64)
     budget_lock = asyncio.Lock()
+    # Recent key checks that have not succeeded: one list for every key this
+    # server has never accepted, and one for each key that it has.
+    unknown_key_checks: deque[float] = deque()
+    known_key_checks: dict[str, deque[float]] = {}
     request_times: dict[str, deque[float]] = {}
     global_request_times: deque[float] = deque()
     active_requests: dict[str, int] = {}
@@ -418,9 +483,60 @@ def build_http_app(
             return
 
         principal = hashlib.sha256(token.encode("utf-8")).hexdigest()
-        now = time.monotonic()
-        acquired = False
+        check_started = time.monotonic()
+        check_wait: int | None = None
         async with budget_lock:
+            # Budgets follow the key, not the client address: behind a proxy
+            # every caller arrives from the same one. A key accepted before has
+            # its own, so a flood of invalid keys cannot lock its owner out.
+            key_checks = known_key_checks.get(principal)
+            check_limit = requests_per_minute
+            if key_checks is None:
+                key_checks, check_limit = unknown_key_checks, global_requests_per_minute
+            while key_checks and check_started - key_checks[0] >= 60:
+                key_checks.popleft()
+            if len(key_checks) >= check_limit:
+                check_wait = _seconds_until_free(key_checks, check_started)
+            else:
+                key_checks.append(check_started)
+        if check_wait is not None:
+            response = _jsonrpc_error(
+                _INVALID_REQUEST,
+                "Authentication request budget exceeded",
+                429,
+                headers={"Retry-After": str(check_wait)},
+            )
+            await response(scope, receive, send)
+            return
+
+        try:
+            authenticated = await validate_bearer(token)
+        except Exception:
+            response = _jsonrpc_error(
+                _INVALID_REQUEST,
+                "Authentication authority is unavailable",
+                503,
+            )
+            await response(scope, receive, send)
+            return
+        if not authenticated:
+            known_key_checks.pop(principal, None)
+            response = _jsonrpc_error(
+                _INVALID_REQUEST,
+                "Bearer authorization is invalid",
+                401,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+            await response(scope, receive, send)
+            return
+
+        acquired = False
+        retry_after = 1
+        now = time.monotonic()
+        async with budget_lock:
+            # Only checks that did not succeed count, so take this one back.
+            with contextlib.suppress(ValueError):
+                key_checks.remove(check_started)
             global_active_count = global_active
             while global_request_times and now - global_request_times[0] >= 60:
                 global_request_times.popleft()
@@ -434,6 +550,7 @@ def build_http_app(
             active = active_requests.get(principal, 0)
             if len(global_request_times) >= global_requests_per_minute:
                 budget_error = "Service request budget exceeded"
+                retry_after = _seconds_until_free(global_request_times, now)
             elif recent is None and len(request_times) >= maximum_principals:
                 budget_error = "Service principal budget exceeded"
             else:
@@ -443,6 +560,7 @@ def build_http_app(
                 assert recent is not None
                 if len(recent) >= requests_per_minute:
                     budget_error = "Caller request budget exceeded"
+                    retry_after = _seconds_until_free(recent, now)
                 elif active >= maximum_concurrent:
                     budget_error = "Caller concurrency budget exceeded"
                 elif global_active_count >= maximum_global_concurrent:
@@ -454,37 +572,22 @@ def build_http_app(
                 active_requests[principal] = active + 1
                 global_active += 1
                 acquired = True
+                # Remember the key, latest last. When the list is full, the one
+                # to forget is the one unused for longest.
+                known_key_checks[principal] = known_key_checks.pop(principal, deque())
+                if len(known_key_checks) > maximum_principals:
+                    known_key_checks.pop(next(iter(known_key_checks)))
         if budget_error is not None:
             response = _jsonrpc_error(
                 _INVALID_REQUEST,
                 budget_error,
                 429,
-                headers={"Retry-After": "1"},
+                headers={"Retry-After": str(retry_after)},
             )
             await response(scope, receive, send)
             return
 
         try:
-            try:
-                authenticated = await validate_bearer(token)
-            except Exception:
-                response = _jsonrpc_error(
-                    _INVALID_REQUEST,
-                    "Authentication authority is unavailable",
-                    503,
-                )
-                await response(scope, receive, send)
-                return
-            if not authenticated:
-                response = _jsonrpc_error(
-                    _INVALID_REQUEST,
-                    "Bearer authorization is invalid",
-                    401,
-                    headers={"WWW-Authenticate": "Bearer"},
-                )
-                await response(scope, receive, send)
-                return
-
             # Buffer the body ourselves so we can enforce the size cap and return
             # a clean parse error, then replay it to the session manager.
             request = Request(scope, receive)
@@ -500,7 +603,7 @@ def build_http_app(
 
             try:
                 json.loads(body)
-            except (ValueError, UnicodeDecodeError):
+            except (ValueError, RecursionError):
                 response = _jsonrpc_error(_PARSE_ERROR, "Parse error", 400)
                 await response(scope, receive, send)
                 return
@@ -557,7 +660,7 @@ def build_http_app(
             async with manager.run():
                 yield
         finally:
-            if auth_http_client is not None:
+            for auth_http_client in auth_http_clients.values():
                 await auth_http_client.aclose()
             try:
                 from mettle import mcp_server as _mcp_server
@@ -611,15 +714,20 @@ def resolve_port(explicit: int | None) -> int:
     and the injected port is silently ignored.
     """
     if explicit is not None:
+        if not 1 <= explicit <= 65535:
+            raise RuntimeError(f"invalid MCP port: {explicit!r}")
         return explicit
     env_port = os.environ.get("PORT", "").strip()
     if env_port:
         try:
-            return int(env_port)
+            port = int(env_port)
         except ValueError as exc:
             raise RuntimeError(
                 f"invalid PORT environment variable: {env_port!r}"
             ) from exc
+        if not 1 <= port <= 65535:
+            raise RuntimeError(f"invalid PORT environment variable: {env_port!r}")
+        return port
     return 8080
 
 

@@ -17,6 +17,10 @@ The Vault token policy is in `../vault/mettle-holder-sign.hcl`. Rotation uses a 
 
 The runtime token must be renewable. The holder renews it before the first signing operation and halfway through each returned lease, capped at one renewal per hour. Renewal and signing both use the pinned CA, reject redirects, ignore proxy environment variables, bound response bodies, and fail closed on malformed replies.
 
+## Session lifetime
+
+The holder drops a session that has not finished within 600 seconds, which frees its place in the policy's active-session budget. It never signs for that session again.
+
 ## Singleton deployment fence
 
 The service must retain the one-gigabyte `mettle-holder-singleton-fence` disk declared in `render.yaml`. Render normally starts a replacement private-service instance before stopping the live instance. That overlap conflicts with the holder's PostgreSQL advisory lock and correctly prevents the replacement from starting. Attaching a disk selects Render's supported stop-first deployment sequence, so the old process releases its lock before the replacement starts.

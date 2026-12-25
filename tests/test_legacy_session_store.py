@@ -17,6 +17,9 @@ from mettle.legacy_session_store import (
     LegacySessionRecord,
     LegacySessionStateError,
     LegacySessionStore,
+    _LOCKED_SAVE_SCRIPT,
+    _LOCK_RENEW_SCRIPT,
+    _deserialize,
 )
 from mettle.models import Challenge, ChallengeType, Difficulty, MettleSession
 from scripts.testing.solver import solve_challenge
@@ -59,6 +62,11 @@ class FakeRedis:
         *values: object,
     ) -> int:
         self.eval_calls.append((script, numkeys, values))
+        if script == _LOCKED_SAVE_SCRIPT:
+            session, lock, owner, record, *_ = map(str, values)
+            if self.values.get(lock) != owner:
+                return 0
+            return 1 if await self.set(session, record, ex=1, xx=True) else -1
         assert numkeys == 1
         if len(values) == 2:
             key, token = values
@@ -66,6 +74,10 @@ class FakeRedis:
             if self.values.get(key) != token:
                 return 0
             return await self.delete(key)
+        if len(values) == 3:
+            key, token, _ttl = values
+            assert isinstance(key, str)
+            return int(self.values.get(key) == token)
         if len(values) == 4:
             key, amount, maximum, _ttl = values
             assert isinstance(key, str)
@@ -172,6 +184,102 @@ async def test_cancelled_mutation_releases_its_token_owned_lock() -> None:
 
     async with store.mutation(session_id):
         pass
+
+
+def _session_key(session_id: str) -> str:
+    return f"mettle:legacy:session:{session_id}"
+
+
+async def _renewals(redis: FakeRedis, count: int) -> None:
+    while sum(call[0] == _LOCK_RENEW_SCRIPT for call in redis.eval_calls) < count:
+        await asyncio.sleep(0.05)
+
+
+@pytest.mark.asyncio
+async def test_a_held_lock_is_renewed_and_a_lost_one_stops_writes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Storage can be slower than the lock's lease; the state must survive that."""
+    monkeypatch.setattr(
+        "mettle.legacy_session_store.LEGACY_SESSION_LOCK_SECONDS", 3
+    )  # renewed every second
+    redis = FakeRedis()
+    store = LegacySessionStore(redis)
+    record = _record()
+    session_id = record.session.session_id
+    await store.create(record)
+
+    async with store.mutation(session_id):
+        await asyncio.wait_for(_renewals(redis, 1), timeout=60)
+        await store.save(record)
+
+        # Refused at once, without waiting for the next renewal to notice.
+        before = redis.values[_session_key(session_id)]
+        redis.values[_session_key(session_id) + ":lock"] = "another worker"
+        record.session.completed = True
+        with pytest.raises(LegacySessionStateError, match="lock was lost"):
+            await store.save(record)
+        assert redis.values[_session_key(session_id)] == before
+
+    assert redis.values[_session_key(session_id) + ":lock"] == "another worker"
+
+
+@pytest.mark.asyncio
+async def test_one_failed_renewal_does_not_give_up_a_lock_that_is_still_held(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("mettle.legacy_session_store.LEGACY_SESSION_LOCK_SECONDS", 3)
+
+    class Hiccup(FakeRedis):
+        failures = 1
+
+        async def eval(self, script: str, numkeys: int, *values: object) -> int:
+            result = await super().eval(script, numkeys, *values)
+            if script == _LOCK_RENEW_SCRIPT and self.failures:
+                self.failures -= 1
+                raise RedisConnectionError("one dropped packet")
+            return result
+
+    redis = Hiccup()
+    store = LegacySessionStore(redis)
+    record = _record()
+    await store.create(record)
+
+    async with store.mutation(record.session.session_id):
+        await asyncio.wait_for(_renewals(redis, 2), timeout=60)
+        await store.save(record)
+    assert redis.failures == 0
+
+
+@pytest.mark.asyncio
+async def test_a_second_cancellation_still_releases_the_lock() -> None:
+    class Unhurried(FakeRedis):
+        async def eval(self, script: str, numkeys: int, *values: object) -> int:
+            await asyncio.sleep(0.01)
+            return await super().eval(script, numkeys, *values)
+
+    redis = Unhurried()
+    session_id = _record().session.session_id
+    entered = asyncio.Event()
+
+    async def hold_lock() -> None:
+        async with LegacySessionStore(redis).mutation(session_id):
+            entered.set()
+            await asyncio.Event().wait()
+
+    task = asyncio.create_task(hold_lock())
+    await entered.wait()
+    task.cancel()
+    await asyncio.sleep(0)  # The clean-up has started and is waiting on something.
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    for _ in range(200):
+        if not redis.values:
+            break
+        await asyncio.sleep(0.01)
+    assert redis.values == {}
 
 
 @pytest.mark.asyncio
@@ -396,3 +504,13 @@ def test_redis_failure_after_badge_commit_recovers_the_same_credential(
     assert result.status_code == 200
     assert result.json()["badge"] == persisted_badge["token"]
     assert badge_generations == 1
+
+
+@pytest.mark.parametrize(
+    "stored",
+    ['{"schema_version": 1, "issued_at": 1' + "0" * 400 + "}", "[" * 200_000],
+    ids=["time too large", "nested too deeply"],
+)
+def test_unreadable_stored_session_is_a_state_error(stored: str) -> None:
+    with pytest.raises(LegacySessionStateError):
+        _deserialize(stored)

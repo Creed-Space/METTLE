@@ -1,5 +1,10 @@
 # METTLE Home Page Audit - Code Location & Fix Recommendations
 
+> **Archived audit input.** This file records an earlier version of the site and is
+> not current guidance. `static/` is the canonical production frontend. Check any
+> finding against the current source before acting on it. Document authority is
+> defined in `docs/DOCUMENTATION_MAP.md`.
+
 ## Audit Item 1: Hero Section Spacing
 
 **Files:** `/Users/nellwatson/Documents/GitHub/METTLE/static/index.html` (lines 156-180) & `/Users/nellwatson/Documents/GitHub/METTLE/static/style.css` (lines 224-285)

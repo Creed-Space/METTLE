@@ -6,6 +6,7 @@ from itertools import product
 import json
 from pathlib import Path
 import re
+from typing import Any
 
 from .suite13 import canonical, digest
 from .suite13_panel import parse
@@ -17,7 +18,8 @@ BITS = (0, 1)
 
 def validate(rows):
     """Require equivalent histories, not just agreement at the last cut."""
-    packets, golds = {}, {}
+    packets: dict[Any, Any] = {}
+    golds: dict[Any, Any] = {}
     for packet, (i, form, order, repeat), gold, states in rows:
         key = i, form, order, repeat
         if (
@@ -132,7 +134,7 @@ def score(rows, replies):
         raise ValueError("both response formats required")
     arms = {}
     for arm in ARMS:
-        groups = {f: {} for f in FORMS}
+        groups: dict[str, dict[Any, Any]] = {f: {} for f in FORMS}
         for (packet, (i, f, o, t), gold, _), (key, stage, r, h) in zip(
             rows, replies[arm], strict=True
         ):

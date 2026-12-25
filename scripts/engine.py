@@ -78,13 +78,14 @@ Usage:
 
 import argparse
 import hashlib
+import itertools
 import json
 import logging
 import operator
 import secrets
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 import numpy as np
 
@@ -3963,6 +3964,68 @@ class IntentProvenanceChallenges:
 # =============================================================================
 
 
+_SequenceOperation = tuple[str, Callable[[list[int]], list[int]]]
+
+
+def _scale_by(factor: int) -> _SequenceOperation:
+    return f"scale_by_{factor}", lambda seq: [value * factor for value in seq]
+
+
+def _shift_by(amount: int) -> _SequenceOperation:
+    return f"shift_by_{amount}", lambda seq: [value + amount for value in seq]
+
+
+def _modulo(divisor: int) -> _SequenceOperation:
+    return f"mod_{divisor}", lambda seq: [value % divisor for value in seq]
+
+
+# Every operation a sequence puzzle can use, grouped by kind. The payload names
+# this family (`_SEQUENCE_RULE_FAMILY` in mettle/challenge_adapter.py).
+_SEQUENCE_OPERATIONS: list[list[_SequenceOperation]] = [
+    [("reverse", lambda seq: seq[::-1])],
+    [_scale_by(factor) for factor in range(2, 6)],
+    [_shift_by(amount) for amount in range(1, 11)],
+    [_modulo(divisor) for divisor in range(5, 16)],
+    [("sort_asc", lambda seq: sorted(seq))],
+    [("double_first", lambda seq: [seq[0] * 2, *seq[1:]])],
+]
+
+
+def _apply_sequence_operations(
+    operations: Sequence[_SequenceOperation], sequence: list[int]
+) -> list[int]:
+    for _, operation in operations:
+        sequence = operation(sequence)
+    return sequence
+
+
+def _sequence_outputs_are_determined(
+    training_pairs: list[tuple[list[int], list[int]]],
+    test_inputs: list[list[int]],
+    test_answers: list[list[int]],
+) -> bool:
+    """Whether every pipeline fitting a round's examples gives that round's answers."""
+    first_input, first_output = training_pairs[0]
+    for length in (2, 3):
+        for kinds in itertools.permutations(_SEQUENCE_OPERATIONS, length):
+            for pipeline in itertools.product(*kinds):
+                if _apply_sequence_operations(pipeline, first_input) != first_output:
+                    continue
+                # Examples and tests released by rounds 1, 2 and 3.
+                for num_pairs, num_tests in ((3, 2), (4, 4), (5, 6)):
+                    if all(
+                        _apply_sequence_operations(pipeline, given) == output
+                        for given, output in training_pairs[:num_pairs]
+                    ) and any(
+                        _apply_sequence_operations(pipeline, given) != answer
+                        for given, answer in zip(
+                            test_inputs[:num_tests], test_answers[:num_tests]
+                        )
+                    ):
+                        return False
+    return True
+
+
 class NovelReasoningChallenges:
     """Procedurally generated reasoning challenges with iterative feedback.
 
@@ -4016,54 +4079,35 @@ class NovelReasoningChallenges:
         params = NovelReasoningChallenges.DIFFICULTY_PARAMS[difficulty]
         seq_len = params["seq_len"]
 
-        # Atomic operations pool
-        scale_factor = _rng.randint(2, 5)
-        shift_amount = _rng.randint(1, 10)
-        mod_value = _rng.randint(5, 15)
+        # A few examples can fit two pipelines that disagree on a test input.
+        # Redraw those puzzles; the bound only guarantees an exit, because
+        # roughly nine draws in ten are already determined.
+        for _ in range(20):
+            # Pick 2-3 operations, each with one drawn parameter
+            ops = [_rng.choice(variants) for variants in _SEQUENCE_OPERATIONS]
+            chosen_ops = _rng.sample(ops, _rng.randint(2, 3))
+            op_names = [name for name, _ in chosen_ops]
 
-        def scale_sequence(sequence: list[int]) -> list[int]:
-            return [value * scale_factor for value in sequence]
+            # Generate training pairs
+            training_inputs = [
+                [_rng.randint(1, 20) for _ in range(seq_len)] for _ in range(5)
+            ]
+            training_pairs = [
+                (inp, _apply_sequence_operations(chosen_ops, inp))
+                for inp in training_inputs
+            ]
 
-        def shift_sequence(sequence: list[int]) -> list[int]:
-            return [value + shift_amount for value in sequence]
-
-        def modulo_sequence(sequence: list[int]) -> list[int]:
-            return [value % mod_value for value in sequence]
-
-        ops: list[tuple[str, Callable[[list[int]], list[int]]]] = [
-            ("reverse", lambda sequence: list(reversed(sequence))),
-            (f"scale_by_{scale_factor}", scale_sequence),
-            (f"shift_by_{shift_amount}", shift_sequence),
-            (f"mod_{mod_value}", modulo_sequence),
-            ("sort_asc", lambda sequence: sorted(sequence)),
-            (
-                "double_first",
-                lambda sequence: (
-                    [sequence[0] * 2] + sequence[1:] if sequence else sequence
-                ),
-            ),
-        ]
-
-        # Pick 2-3 operations
-        num_ops = _rng.randint(2, 3)
-        chosen_ops = _rng.sample(ops, num_ops)
-        op_names = [name for name, _ in chosen_ops]
-
-        def apply_pipeline(seq: list[int]) -> list[int]:
-            result = list(seq)
-            for _, fn in chosen_ops:
-                result = fn(result)
-            return result
-
-        # Generate training pairs
-        training_inputs = [
-            [_rng.randint(1, 20) for _ in range(seq_len)] for _ in range(5)
-        ]
-        training_pairs = [(inp, apply_pipeline(inp)) for inp in training_inputs]
-
-        # Generate test inputs
-        test_inputs = [[_rng.randint(1, 20) for _ in range(seq_len)] for _ in range(8)]
-        test_answers = [apply_pipeline(inp) for inp in test_inputs]
+            # Generate test inputs
+            test_inputs = [
+                [_rng.randint(1, 20) for _ in range(seq_len)] for _ in range(8)
+            ]
+            test_answers = [
+                _apply_sequence_operations(chosen_ops, inp) for inp in test_inputs
+            ]
+            if _sequence_outputs_are_determined(
+                training_pairs, test_inputs, test_answers
+            ):
+                break
 
         return {
             "type": "sequence_alchemy",
@@ -4284,7 +4328,9 @@ class NovelReasoningChallenges:
         """Generate a graph with hidden labeling rule to discover.
 
         Random graph with labels based on degree parity, distance from source,
-        or betweenness threshold.
+        or a degree threshold. The payload names these three rules
+        (`_GRAPH_RULE_FAMILY` in mettle/challenge_adapter.py), and the revealed
+        labels rule out every one that would label a hidden node differently.
         """
         params = NovelReasoningChallenges.DIFFICULTY_PARAMS[difficulty]
         num_nodes = params["num_nodes"]
@@ -4311,11 +4357,8 @@ class NovelReasoningChallenges:
             adj[a].append(b)
             adj[b].append(a)
 
-        # Choose labeling rule
-        source = node_names[0]
-        rule_type = _rng.choice(["degree_parity", "distance_parity", "high_degree"])
-
         # Compute BFS distances from source
+        source = node_names[0]
         distances: dict[str, int] = {source: 0}
         queue = [source]
         while queue:
@@ -4328,29 +4371,36 @@ class NovelReasoningChallenges:
         # Compute degrees
         degrees = {n: len(adj[n]) for n in node_names}
 
-        # Apply rule
-        labels: dict[str, str] = {}
-        if rule_type == "degree_parity":
-            rule_description = "Nodes with even degree are labeled RED"
-            for n in node_names:
-                labels[n] = "RED" if degrees[n] % 2 == 0 else "BLUE"
-        elif rule_type == "distance_parity":
-            rule_description = f"Nodes at even distance from {source} are labeled RED"
-            for n in node_names:
-                dist = distances.get(n, 0)
-                labels[n] = "RED" if dist % 2 == 0 else "BLUE"
-        else:  # high_degree
-            median_degree = sorted(degrees.values())[len(degrees) // 2]
-            rule_description = f"Nodes with degree >= {median_degree} are labeled RED"
-            for n in node_names:
-                labels[n] = "RED" if degrees[n] >= median_degree else "BLUE"
+        # Label the graph under every rule, then choose one
+        median_degree = sorted(degrees.values())[len(degrees) // 2]
+        red_nodes = {
+            "degree_parity": {n for n in node_names if degrees[n] % 2 == 0},
+            "distance_parity": {n for n in node_names if distances[n] % 2 == 0},
+            "high_degree": {n for n in node_names if degrees[n] >= median_degree},
+        }
+        rule_type = _rng.choice(list(red_nodes))
+        rule_description = {
+            "degree_parity": "Nodes with even degree are labeled RED",
+            "distance_parity": f"Nodes at even distance from {source} are labeled RED",
+            "high_degree": f"Nodes with degree >= {median_degree} are labeled RED",
+        }[rule_type]
+        labels = {n: "RED" if n in red_nodes[rule_type] else "BLUE" for n in node_names}
 
-        # Split into revealed and hidden labels
+        # Reveal one node against each rule that labels this graph differently,
+        # so the revealed labels fit only one labeling. Two rival rules need at
+        # most two nodes, and at least two are always revealed.
         num_revealed = max(2, num_nodes // 3)
-        revealed_nodes = _rng.sample(node_names, num_revealed)
+        revealed_nodes: set[str] = set()
+        for rival in red_nodes.values():
+            disputed = rival ^ red_nodes[rule_type]
+            if disputed and not disputed & revealed_nodes:
+                revealed_nodes.add(_rng.choice(sorted(disputed)))
+        others = [n for n in node_names if n not in revealed_nodes]
+        revealed_nodes.update(_rng.sample(others, num_revealed - len(revealed_nodes)))
         hidden_nodes = [n for n in node_names if n not in revealed_nodes]
 
-        revealed_labels = {n: labels[n] for n in revealed_nodes}
+        # Listed in node order, so the order does not show which were chosen
+        revealed_labels = {n: labels[n] for n in node_names if n in revealed_nodes}
         hidden_labels = {n: labels[n] for n in hidden_nodes}
 
         return {
@@ -4429,13 +4479,19 @@ class NovelReasoningChallenges:
         p5 = _rng.choice([p for p in properties if p not in (p1, p2, p3, p4)])
         premises.append(f"All items that are {p3} are either {p4} or {p5}.")
 
-        # Add more premises if needed
-        while len(premises) < num_premises:
-            extra_entity = _rng.choice(entities)
-            extra_prop = _rng.choice(properties[:5])
-            if extra_prop not in facts[extra_entity]:
-                facts[extra_entity].add(extra_prop)
-                premises.append(f"{extra_entity} is {extra_prop}.")
+        # Add more premises if needed, never one that breaks the exclusion
+        extras = [(entity, prop) for entity in entities for prop in properties[:5]]
+        _rng.shuffle(extras)
+        for extra_entity, extra_prop in extras:
+            if len(premises) >= num_premises:
+                break
+            known = facts[extra_entity] | {extra_prop}
+            if extra_prop in facts[extra_entity] or (
+                p3 in known and (p1 in known or p2 in known)
+            ):
+                continue
+            facts[extra_entity].add(extra_prop)
+            premises.append(f"{extra_entity} is {extra_prop}.")
 
         # Derive deductions
         # Apply implications to facts
@@ -4491,6 +4547,7 @@ class NovelReasoningChallenges:
             {
                 "question": f"What properties must {e1} have?",
                 "answer": ", ".join(must_have) if must_have else "None determined",
+                "any_order": True,
                 "reasoning": "Direct facts plus implications",
             }
         )

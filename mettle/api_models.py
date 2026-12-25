@@ -253,7 +253,12 @@ class CreateSessionRequest(BaseModel):
 class RoundAnswerRequest(BaseModel):
     """Submit answers for a multi-round challenge round."""
 
-    answers: dict[str, Any] = Field(description="Challenge-specific answers")
+    answers: dict[str, Any] = Field(
+        description=(
+            "One object per challenge in the round, keyed by challenge name, using "
+            "the fields its answer_format names"
+        )
+    )
     submitted_at: datetime | None = Field(
         default=None, description="Client-side timestamp"
     )
@@ -266,7 +271,12 @@ class VerifyRequest(BaseModel):
     """Submit answers for a single-shot suite."""
 
     suite: str = Field(description="Suite name to verify")
-    answers: dict[str, Any] = Field(description="Suite-specific answers")
+    answers: dict[str, Any] = Field(
+        description=(
+            "One object per challenge in the suite, keyed by challenge name, using "
+            "the fields its answer_format names"
+        )
+    )
     presence_proof: PresenceProof | None = None
 
     _bound_answers = field_validator("answers")(_validate_answer_object)
@@ -519,3 +529,11 @@ class SessionStatusResponse(BaseModel):
     suites_completed: list[str] = Field(default_factory=list)
     presence: PresenceState | None = None
     elapsed_ms: int
+    time_budget_ms: int | None = Field(
+        default=None,
+        description="Total time allowed from `created_at`; the session expires once `elapsed_ms` passes it",
+    )
+    current_challenge: dict[str, Any] | None = Field(
+        default=None,
+        description="Presence sessions only: the challenge already issued for `presence.action`, repeated without resetting any clock",
+    )

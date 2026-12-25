@@ -42,6 +42,7 @@ from main import (
     verification_timestamps,
     webhooks,
 )
+from mettle.protocol import CREDENTIAL_SCHEMA_VERSION, SUITE_POLICY_VERSION
 from tests.session_client import SessionAwareTestClient
 
 # Test constants matching conftest.py
@@ -108,6 +109,8 @@ def _make_badge_token(
         "pass_rate": 1.0,
         "verified_at": now.isoformat(),
         "version": "1.0.0",
+        "credential_schema_version": CREDENTIAL_SCHEMA_VERSION,
+        "suite_policy_version": SUITE_POLICY_VERSION,
         "iss": "mettle-api",
         "iat": now.timestamp(),
         "exp": exp,
@@ -1095,6 +1098,13 @@ class TestAddWithLimit:
         assert "d" in store
         assert "a" not in store  # Oldest evicted
         assert len(store) == 3
+
+    def test_updating_a_full_store_evicts_nothing(self):
+        """Replacing an entry needs no room, so nobody else should lose theirs."""
+        store = {"a": 1, "b": 2, "c": 3}
+        add_with_limit(store, "b", 20, max_size=3)
+
+        assert store == {"a": 1, "b": 20, "c": 3}
 
     def test_no_eviction_when_under_limit(self):
         """add_with_limit should not evict when under capacity."""

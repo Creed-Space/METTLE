@@ -37,6 +37,9 @@ Use the three quick tools above for a complete Bronze or Silver screening flow.
 Use `mettle_list_suites`, `mettle_start_v2_session`, `mettle_verify_suite`, and
 `mettle_get_v2_result` for authenticated single-shot suites. Use
 `mettle_submit_round` and `mettle_get_round_feedback` for `novel-reasoning`.
+Each authenticated suite challenge has an `answer_format` that names the fields to
+submit; use those names exactly. A result with `"error": "missing_field"` names the
+field that was left out.
 Use `mettle_get_session` to inspect either profile and
 `mettle_cancel_session` to cancel an authenticated session.
 

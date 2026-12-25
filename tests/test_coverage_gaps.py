@@ -935,7 +935,8 @@ class TestWebhookDBBranches:
         with patch("main.db", mock_db):
             result = WebhookManager.unregister("entity-1")
         assert result is True
-        mock_db.delete_webhook.assert_called_once_with("entity-1")
+        mock_db.delete_webhook.assert_called_once_with("entity-1", raise_on_error=True)
+        assert "entity-1" not in webhooks
 
     def test_unregister_falls_back_to_db(self):
         """When entity not in memory, falls back to db.delete_webhook."""
@@ -944,7 +945,9 @@ class TestWebhookDBBranches:
         with patch("main.db", mock_db):
             result = WebhookManager.unregister("entity-db-only")
         assert result is True
-        mock_db.delete_webhook.assert_called_once_with("entity-db-only")
+        mock_db.delete_webhook.assert_called_once_with(
+            "entity-db-only", raise_on_error=True
+        )
 
     def test_unregister_db_fallback_returns_false(self):
         """When entity not in memory and db returns False, returns False."""

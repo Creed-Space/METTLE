@@ -106,3 +106,34 @@ for (const phase of ['answer', 'result']) {
     await expect(page.locator('#answer-input')).toBeFocused();
   });
 }
+
+test('a server that never replies ends in a clear error, not an endless spinner', async ({ page }) => {
+  await page.clock.install();
+  await page.route('**/api/session/start', () => {});
+  await page.goto('/test');
+  await page.locator('#start-btn').click();
+  await expect(page.locator('#start-btn')).toBeDisabled();
+  await page.clock.fastForward(15_000);
+  await expect(page.getByRole('alert')).toContainText('did not reply within 15 seconds');
+  await page.locator('#error-restart-btn').click();
+  await expect(page.locator('#start-btn')).toBeEnabled();
+});
+
+test('starting over works while a result retry is still waiting', async ({ page }) => {
+  let reads = 0;
+  await page.route('**/api/session/*/result', async route => {
+    reads++;
+    if (reads === 1) await route.fulfill({ status: 503, json: { detail: 'Result temporarily unavailable' } });
+  });
+  await page.goto('/test');
+  await page.locator('#start-btn').click();
+  for (let i = 0; i < 3; i++) {
+    await page.locator('#submit-btn').click();
+    if (i < 2) await expect(page.locator('#progress-bar')).toHaveAttribute('aria-valuenow', String(i + 1));
+  }
+  await page.locator('#retry-result-btn').click();
+  await expect(page.locator('#retry-result-btn')).toBeDisabled();
+  await page.locator('#error-restart-btn').click();
+  await expect(page.locator('#start-screen')).toHaveClass(/active/);
+  expect(reads).toBe(2);
+});

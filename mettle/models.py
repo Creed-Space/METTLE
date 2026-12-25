@@ -154,6 +154,14 @@ class MettleSession(BaseModel):
     results: list[VerificationResult] = Field(default_factory=list)
     started_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     completed: bool = False
+    completed_at: datetime | None = Field(
+        default=None,
+        description="When the last answer was accepted; dates every read of the result",
+    )
+    opened: bool = Field(
+        default=True,
+        description="False until the owner first reads a session created in a batch",
+    )
     access_token_hash: str = Field(
         description="SHA-256 digest of the bearer token for legacy session access"
     )

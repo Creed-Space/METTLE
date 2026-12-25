@@ -140,6 +140,15 @@ class TestTokenPredictionChallenge:
         challenge = generate_token_prediction_challenge(Difficulty.BASIC)
         assert "___" in challenge.prompt or "_" in challenge.prompt
 
+    def test_prompt_asks_for_the_whole_token(self):
+        """Filling only the blank is wrong, so the prompt must say so."""
+        challenge = generate_token_prediction_challenge(Difficulty.BASIC)
+        assert challenge.prompt.endswith(
+            "___. Reply with the full token, including the prefix."
+        )
+        digits = challenge.data["expected_answer"].split("-")[1]
+        assert verify_response(challenge, digits, 1).passed is False
+
     def test_procedural_sequence_is_solvable_from_sanitized_prompt(self):
         challenge = generate_token_prediction_challenge(Difficulty.BASIC)
         public = challenge.sanitized().model_dump(mode="json")

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -31,6 +32,25 @@ if redis.call('GET', KEYS[1]) == ARGV[1] then
   return redis.call('DEL', KEYS[1])
 end
 return 0
+"""
+
+_LOCK_RENEW_SCRIPT = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('EXPIRE', KEYS[1], ARGV[2])
+end
+return 0
+"""
+
+# Checks the lock and writes in one step, so a request that lost its lock can never
+# overwrite the one that took it. 0: the lock is gone. -1: the session is.
+_LOCKED_SAVE_SCRIPT = """
+if redis.call('GET', KEYS[2]) ~= ARGV[1] then
+  return 0
+end
+if redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3], 'XX') then
+  return 1
+end
+return -1
 """
 
 
@@ -79,12 +99,20 @@ def _deserialize(raw: str | bytes) -> LegacySessionRecord:
     try:
         if isinstance(raw, bytes):
             raw = raw.decode("utf-8")
+        if not isinstance(raw, str):
+            raise TypeError("session payload must be text or bytes")
         payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise ValueError("session payload must be an object")
         if payload.get("schema_version") != 1:
             raise ValueError("unsupported schema version")
         issued_at = payload.get("issued_at")
         if issued_at is not None:
+            if isinstance(issued_at, bool) or not isinstance(issued_at, (int, float)):
+                raise ValueError("invalid issued_at timestamp")
             issued_at = float(issued_at)
+            if not math.isfinite(issued_at) or issued_at < 0:
+                raise ValueError("non-finite or negative issued_at timestamp")
         return LegacySessionRecord(
             session=MettleSession.model_validate(payload["session"]),
             issued_at=issued_at,
@@ -95,15 +123,21 @@ def _deserialize(raw: str | bytes) -> LegacySessionRecord:
         ValueError,
         UnicodeDecodeError,
         json.JSONDecodeError,
+        OverflowError,
+        RecursionError,
     ) as exc:
         raise LegacySessionStateError("Malformed legacy session state") from exc
 
 
 class LegacySessionStore:
-    """Persist and serialize legacy session mutations through Redis."""
+    """Persist and serialize legacy session mutations through Redis.
+
+    One instance serves one request, so it holds at most one lock at a time.
+    """
 
     def __init__(self, redis_client: Any) -> None:
         self.redis = redis_client
+        self._lock_token: str | None = None
 
     async def create(self, record: LegacySessionRecord) -> None:
         """Create a session without replacing an existing identifier."""
@@ -122,13 +156,24 @@ class LegacySessionStore:
         return None if raw is None else _deserialize(raw)
 
     async def save(self, record: LegacySessionRecord) -> None:
-        """Replace a session only while the authoritative key still exists."""
-        saved = await self.redis.set(
-            _key(record.session.session_id),
-            _serialize(record),
-            ex=_remaining_ttl(record.session),
-            xx=True,
-        )
+        """Replace a session only while it exists and its lock, if taken, is still held."""
+        session_id = record.session.session_id
+        value, ttl = _serialize(record), _remaining_ttl(record.session)
+        if self._lock_token is None:
+            saved = await self.redis.set(_key(session_id), value, ex=ttl, xx=True)
+        else:
+            outcome = await self.redis.eval(
+                _LOCKED_SAVE_SCRIPT,
+                2,
+                _key(session_id),
+                _lock_key(session_id),
+                self._lock_token,
+                value,
+                ttl,
+            )
+            if int(outcome) == 0:
+                raise LegacySessionStateError("Legacy session lock was lost")
+            saved = int(outcome) == 1
         if not saved:
             raise LegacySessionStateError("Legacy session expired during update")
 
@@ -140,25 +185,27 @@ class LegacySessionStore:
     async def mutation(self, session_id: str) -> AsyncIterator[None]:
         """Hold the distributed, token-owned mutation lock for one transition."""
         token = secrets.token_urlsafe(24)
+        lock_key = _lock_key(session_id)
         acquired = await self.redis.set(
-            _lock_key(session_id),
+            lock_key,
             token,
             ex=LEGACY_SESSION_LOCK_SECONDS,
             nx=True,
         )
         if not acquired:
             raise LegacySessionBusyError("Legacy session update already in progress")
+        self._lock_token = token
+        keeper = asyncio.create_task(self._keep_lock(lock_key, token))
         try:
             yield
         finally:
+            self._lock_token = None
+            keeper.cancel()
             try:
+                # Started before anything else is awaited, so that a second
+                # cancellation cannot leave the lock behind.
                 await asyncio.shield(
-                    self.redis.eval(
-                        _LOCK_RELEASE_SCRIPT,
-                        1,
-                        _lock_key(session_id),
-                        token,
-                    )
+                    self.redis.eval(_LOCK_RELEASE_SCRIPT, 1, lock_key, token)
                 )
             except Exception as exc:
                 # The token check and short TTL make expiry the safe fallback.
@@ -167,3 +214,26 @@ class LegacySessionStore:
                     "legacy session lock release failed: %s",
                     type(exc).__name__,
                 )
+            await asyncio.gather(keeper, return_exceptions=True)
+
+    async def _keep_lock(self, lock_key: str, token: str) -> None:
+        """Renew a held lock while slow storage runs. ``save`` checks it still stands."""
+        while True:
+            await asyncio.sleep(max(1.0, LEGACY_SESSION_LOCK_SECONDS / 3))
+            try:
+                renewed = await self.redis.eval(
+                    _LOCK_RENEW_SCRIPT,
+                    1,
+                    lock_key,
+                    token,
+                    LEGACY_SESSION_LOCK_SECONDS,
+                )
+            except Exception as exc:
+                # The lease outlasts one missed renewal, so try again.
+                logger.warning(
+                    "legacy session lock renewal failed: %s", type(exc).__name__
+                )
+                continue
+            if not renewed:
+                logger.error("legacy session lock lost")
+                return

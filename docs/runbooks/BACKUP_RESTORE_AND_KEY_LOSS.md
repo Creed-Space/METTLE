@@ -41,8 +41,9 @@ If an Ed25519 private key is irrecoverably lost but not exposed:
    approved key-management boundary.
 
 If the JWT HS256 secret is lost, existing quick badges cannot be verified and
-must expire or be replaced through a new session. If exposure is plausible,
-treat loss as compromise.
+must expire or be replaced through a new session. The same secret
+(`METTLE_SECRET_KEY`) encrypts stored webhook secrets, so every webhook must be
+registered again. If exposure is plausible, treat loss as compromise.
 
 ## Evidence
 

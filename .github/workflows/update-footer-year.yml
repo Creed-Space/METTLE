@@ -21,7 +21,7 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Update the four public HTML footers
+      - name: Update the public HTML footers
         run: python3 scripts/update_footer_year.py
 
       - name: Validate the resulting static site
@@ -33,10 +33,10 @@ jobs:
         run: |
           YEAR=$(date +%Y)
           SHORT_YEAR=$(date +%y)
-          if ! git diff --quiet -- static/index.html static/docs.html static/test.html static/about.html; then
+          if ! git diff --quiet -- static/index.html static/docs.html static/test.html static/about.html static/404.html; then
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git config user.name "github-actions[bot]"
-            git add static/index.html static/docs.html static/test.html static/about.html
+            git add static/index.html static/docs.html static/test.html static/about.html static/404.html
             if [ "$YEAR" = "2026" ]; then
               git commit -m "chore: verify copyright year 2026"
             else
