@@ -6,6 +6,6 @@
     "preview:check": "node prepare-preview.mjs --check"
   },
   "dependencies": {
-    "gsap": "3.15.0"
+    "gsap": "3.15.1"
   }
 }
