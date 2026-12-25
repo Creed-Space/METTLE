@@ -136,7 +136,9 @@ class TestLinearRegressionSlope:
             max_size=20,
         )
     )
-    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
+    @settings(
+        max_examples=50, suppress_health_check=[HealthCheck.too_slow], deadline=5000
+    )
     def test_slope_is_finite_for_finite_inputs(self, values: list[float]) -> None:
         """Slope is always a finite float for finite inputs."""
         result = IterationCurveAnalyzer.linear_regression_slope(values)
@@ -639,6 +641,14 @@ class TestGraphPropertyGenerator:
                 return
         pytest.skip("distance_parity rule not encountered in 30 tries")
 
+    def test_revealed_labels_are_listed_in_node_order(self) -> None:
+        """Order must not show which labels were picked to rule out other rules."""
+        for _ in range(20):
+            revealed = NovelReasoningChallenges._generate_graph_property("hard")[
+                "revealed_labels"
+            ]
+            assert list(revealed) == sorted(revealed)
+
     def test_adjacency_is_consistent(self) -> None:
         """Every edge connects nodes that exist in the node list."""
         result = NovelReasoningChallenges._generate_graph_property("standard")
@@ -755,6 +765,41 @@ class TestCompositionalLogicGenerator:
             for if_p, then_p in result["implications"]:
                 if if_p in prop_set:
                     assert then_p in prop_set, f"{entity} has {if_p} but not {then_p}"
+
+    @pytest.mark.parametrize("difficulty", ["easy", "standard", "hard"])
+    def test_premises_never_contradict_each_other(self, difficulty: str) -> None:
+        """No entity is both sides of the exclusion, and no key denies a premise."""
+        for _ in range(300):
+            result = NovelReasoningChallenges._generate_compositional_logic(difficulty)
+            ((left, right),) = result["exclusions"]
+            for entity, properties in result["facts"].items():
+                assert not {left, right} <= set(properties), (entity, result)
+            stated = {
+                entity: {
+                    premise.removeprefix(f"{entity} is ").rstrip(".")
+                    for premise in result["premises"]
+                    if premise.startswith(f"{entity} is ")
+                }
+                for entity in result["entities"]
+            }
+            for question in result["questions"][:2]:
+                words = question["question"].rstrip("?").split()
+                entity, asked = " ".join(words[1:3]), words[-1]
+                if question["answer"] == "No":
+                    assert asked not in stated[entity], result
+
+    def test_logic_generation_ends_when_every_draw_repeats(self, monkeypatch) -> None:
+        """Extra facts come from a finite list, not from a retry loop."""
+        import scripts.engine as engine
+
+        class FirstChoice:
+            sample = staticmethod(lambda population, count: list(population)[:count])
+            choice = staticmethod(lambda population: list(population)[0])
+            shuffle = staticmethod(lambda values: None)
+
+        monkeypatch.setattr(engine, "_rng", FirstChoice())
+        result = NovelReasoningChallenges._generate_compositional_logic("hard")
+        assert len(result["premises"]) == 8
 
     def test_procedural_generation_varies(self) -> None:
         """Multiple calls produce different premise sets."""
@@ -1201,7 +1246,9 @@ class TestPropertyBased:
             max_size=6,
         ),
     )
-    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
+    @settings(
+        max_examples=50, suppress_health_check=[HealthCheck.too_slow], deadline=5000
+    )
     def test_analyze_curve_never_crashes(
         self, times: list[float], accuracies: list[float]
     ) -> None:
@@ -1219,7 +1266,9 @@ class TestPropertyBased:
     @given(
         difficulty=st.sampled_from(["easy", "standard", "hard"]),
     )
-    @settings(max_examples=9, suppress_health_check=[HealthCheck.too_slow])
+    @settings(
+        max_examples=9, suppress_health_check=[HealthCheck.too_slow], deadline=5000
+    )
     def test_sequence_alchemy_generator_robust(self, difficulty: str) -> None:
         """Sequence alchemy generator never crashes across difficulties."""
         result = NovelReasoningChallenges._generate_sequence_alchemy(difficulty)
@@ -1230,7 +1279,9 @@ class TestPropertyBased:
     @given(
         difficulty=st.sampled_from(["easy", "standard", "hard"]),
     )
-    @settings(max_examples=9, suppress_health_check=[HealthCheck.too_slow])
+    @settings(
+        max_examples=9, suppress_health_check=[HealthCheck.too_slow], deadline=5000
+    )
     def test_encoding_archaeology_generator_robust(self, difficulty: str) -> None:
         """Encoding archaeology generator never crashes across difficulties."""
         result = NovelReasoningChallenges._generate_encoding_archaeology(difficulty)

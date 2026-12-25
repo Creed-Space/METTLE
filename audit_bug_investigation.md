@@ -1,5 +1,10 @@
 # METTLE Bug Investigation: "[object Object]" Error Display
 
+> **Archived audit input.** This file records an earlier version of the site and is
+> not current guidance. `static/` is the canonical production frontend. Check any
+> finding against the current source before acting on it. Document authority is
+> defined in `docs/DOCUMENTATION_MAP.md`.
+
 ## Bug Report
 When a user clicks "Start Verification" on the Test Verification section of the website with any difficulty option, the page shows:
 ```

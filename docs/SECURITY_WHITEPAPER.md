@@ -21,7 +21,7 @@ Important attack goals are answer harvesting, replay and race attacks, timing su
 1. Correct answers remain server-side.
 2. Every submitted answer is bound to the active challenge and complete configured suite set.
 3. Server-observed time is authoritative.
-4. Session mutation and result reads require the independent session bearer token.
+4. A quick session can be changed or read only with its own session token, and a suite session only with the API key that started it.
 5. Session state transitions and quota reservation are atomic in Redis.
 6. Payloads, in-memory stores, and outbound response bodies are bounded.
 7. Webhook destinations reject local, private, redirecting, and DNS-rebinding targets.
@@ -64,7 +64,7 @@ unsalted digests because those digests are recoverable by offline guessing.
 
 ## Badge Issuance And Compatibility
 
-Qualifying quick sessions may receive one stable HS256 badge, signed with the server-owned production secret, when issuance is enabled. The payload binds the result to its session, tier, issue time, expiry, nonce, and revocable identifier. It marks the public `entity_id` as self-asserted. Verification fixes the algorithm and checks issuer, expiry, required claims, and revocation state. The same verification surface retains compatibility with valid historical badges that satisfy these controls.
+Qualifying quick sessions may receive one stable HS256 badge, signed with the server-owned production secret, when issuance is enabled. The payload binds the result to its session, tier, issue time, expiry, nonce, and revocable identifier. It marks the public `entity_id` as self-asserted. Verification fixes the algorithm and checks issuer, expiry, required claims, supported schema and policy versions, and revocation state. The same verification surface retains compatibility with valid historical badges that satisfy these controls.
 
 The authenticated suite API uses the server-owned Ed25519 key. It signs the complete credential envelope, including subject, session, tier, suite results, policy metadata, issue time, and expiry. Production refuses to start without the configured signing key.
 
@@ -76,7 +76,7 @@ These limitations are managed through short credential lifetimes, tier-specific 
 
 ## Future Strengthening
 
-Subject-key proof of possession, audience binding, managed key rotation, hardware or provider attestation, and continuous verification can strengthen later assurance profiles. These controls complement the core reverse-CAPTCHA credential rather than blocking its practical use.
+Subject-key proof of possession and audience binding are available today through the separate Presence protocol (`docs/PRESENCE_PROTOCOL.md`). Managed key rotation, hardware or provider attestation, and continuous verification can strengthen later assurance profiles. These controls complement the core reverse-CAPTCHA credential rather than blocking its practical use.
 
 ## Verification
 

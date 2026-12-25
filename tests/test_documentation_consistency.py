@@ -5,6 +5,7 @@ import re
 import tomllib
 from pathlib import Path
 
+import jsonschema
 from mettle.challenge_adapter import SUITE_REGISTRY
 from mettle.vcp import TIER_RANGES
 
@@ -64,6 +65,22 @@ def _video_narration() -> str:
     """The canonical remaster narration, straight from its production brief."""
     brief = json.loads(_read("video/remaster/brief.json"))
     return "\n".join(beat["text"] for beat in brief["beats"])
+
+
+def test_published_api_examples_match_their_own_schemas() -> None:
+    """A client author copies the example, so it must be a possible response."""
+    api = json.loads((ROOT / "docs/openapi-v1.json").read_text(encoding="utf-8"))
+    schemas = api["components"]["schemas"]
+    examples = {
+        name: schema["example"]
+        for name, schema in schemas.items()
+        if "example" in schema
+    }
+    assert "StartSessionResponse" in examples
+    for name, example in examples.items():
+        jsonschema.Draft202012Validator(
+            {"$ref": f"#/components/schemas/{name}", "components": api["components"]}
+        ).validate(example)
 
 
 def test_public_homepage_matches_registered_suite_count() -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -577,6 +578,16 @@ def test_submission_reservation_is_durable_before_external_signing(
     assert len(restarted_signer.messages) == 1
 
 
+def test_printed_holder_settings_hold_no_database_password() -> None:
+    values: dict[str, Any] = {
+        item.name: "x" for item in dataclasses.fields(HolderServiceSettings)
+    }
+    values["database_url"] = (
+        "postgresql://holder:printed-password@db/holder"  # pragma: allowlist secret
+    )
+    assert "printed-password" not in repr(HolderServiceSettings(**values))
+
+
 def test_holder_service_authentication_limits_and_security_headers(
     issuer_key: str,
 ) -> None:
@@ -592,6 +603,8 @@ def test_holder_service_authentication_limits_and_security_headers(
         assert health.status_code == 200
         assert health.headers["cache-control"] == "no-store"
         assert client.get("/v1/status").status_code == 401
+        latin = {b"Authorization": b"Bearer holder-control-tok\xe9n"}
+        assert client.get("/v1/status", headers=latin).status_code == 401
         status = client.get("/v1/status", headers=AUTHORIZATION)
         assert status.status_code == 200
         public_key = client.get("/v1/public-key", headers=AUTHORIZATION)

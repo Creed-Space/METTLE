@@ -11,8 +11,10 @@ key discovery mismatches, or browser acceptance materially fails.
 
 ## Immediate safety
 
-1. Freeze further deploys. `render.yaml` `autoDeploy` is the sole repository
-   deployment authority; do not trigger a second hook.
+1. Freeze further deploys. Two workflows can deploy, and neither runs on a push to
+   `main`: `deploy-hetzner.yml`, dispatched by hand, serves the public domains, and
+   `release.yml` promotes a release tag to Render. Start neither until the decision
+   below is made.
 2. Record provider deploy ID, expected and observed SHA, protocol versions, key ID,
    migration state, health, and the last known-good candidate.
 3. Disable issuance before rollback when the bad candidate may have issued
@@ -29,7 +31,9 @@ forward fix or a read-only maintenance deployment.
 
 1. Select the exact last known-good provider deploy or a reviewed forward-fix
    commit. Do not rebuild from an unpinned branch.
-2. Use the provider's single rollback control. Preserve the failed deploy rather
+2. On Render, use the provider's single rollback control. `deploy-hetzner.yml` has
+   none: it always deploys the current tip of `main`, so revert the bad change on
+   `main` through review, then dispatch it once. Preserve the failed deploy rather
    than deleting evidence.
 3. Confirm `/api/health/live` and `/api/health/ready` return the expected full
    commit in `source_revision`; confirm the `X-METTLE-Source-Revision` response

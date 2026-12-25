@@ -22,6 +22,17 @@ All public API routes, credential formats, Python 3.10 through 3.14 support, and
 
 Passing results do not prove identity, substrate, or suitability for access. Independent protocol, cryptographic, privacy, adversarial ML, accessibility, and bilateral reviews remain pending. Rights-cleared held-out evaluation and deployment-specific key, recovery, and deletion receipts are still required.
 
+### On `main` since this version
+
+The hosted service at `mettle.sh` runs `main`, so it is ahead of the `0.5.12` package. The next version's notes must carry this list.
+
+* Challenge generation changed. Logic puzzles no longer contradict themselves, and each graph and sequence puzzle has one right answer.
+* Scoring changed. Consistency answers can come in any order, and honest ones in different words no longer fail; `H₂O` counts as `H2O`, and Suite 4 accepts the singular of an animal. A blank self-made challenge no longer counts, `true` no longer passes for `1`, and only `true` counts as a refusal.
+* Each suite challenge states its `answer_format`, and a result names a missing field.
+* A badge with a missing or unknown version is refused.
+* A lost reply no longer strands a session: its status returns the challenge that is still open.
+* Thresholds, weights, tier rules, credential schema `1.1`, and suite policy `2026-08-14` are unchanged.
+
 ## [0.5.11]
 
 ### Credential schema

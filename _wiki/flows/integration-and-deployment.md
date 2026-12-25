@@ -2,7 +2,7 @@
 
 <!-- wiki:type = flow -->
 <!-- wiki:scope = mettle -->
-<!-- wiki:updated = 2026-08-14 -->
+<!-- wiki:updated = 2026-12-24 -->
 <!-- wiki:status = active -->
 
 ## Current Flow
@@ -25,9 +25,9 @@ The local CLI runs an unsigned research flow. Portable credentials come only fro
 
 ## Deployment Authority
 
-The repository declares Render through `render.yaml` with `autoDeploy: false`. GitHub workflows validate, package, publish release evidence, and monitor provider drift. A release operator explicitly deploys the reviewed commit after the required gates; branch updates cannot independently publish the API, MCP service, or holder (`render.yaml`; `deploy/holder/render.yaml`; `.github/workflows`).
+The public domains `mettle.sh` and `mettle.is` are deployed to a Hetzner host by `deploy-hetzner.yml`, which an operator dispatches from `main`. The run fails unless both domains then report that commit. `release.yml` separately promotes a release tag to the one bound Render service, `mettle-api`, which has `autoDeploy: false`. No workflow deploys on a branch update (`.github/workflows/deploy-hetzner.yml`; `.github/workflows/release.yml`; `render.yaml`; `deploy/render-production.json`).
 
-Local validation proves source and machine behavior only. Release acceptance still requires hosted CI on an immutable committed SHA, one observed provider deployment for that SHA, deployed health and safe-flow receipts, and rollback evidence. The API reports the provider commit through `source_revision` and `X-METTLE-Source-Revision`; production readiness fails when that identity is absent or malformed. The public MCP receipt must list exactly eleven tools and exclude the automatic solver (`main.py`; `docs/RELEASE_CHECKLIST.md`; `docs/runbooks/DEPLOYMENT_ROLLBACK.md`).
+Local validation proves source and machine behavior only. Release acceptance still requires hosted CI on an immutable committed SHA, one observed deployment for that SHA, deployed health and safe-flow receipts, and rollback evidence. The API reports the deployed commit through `source_revision` and `X-METTLE-Source-Revision`; production readiness fails when that identity is absent or malformed. The public MCP receipt must list exactly eleven tools and exclude the automatic solver (`main.py`; `docs/RELEASE_CHECKLIST.md`; `docs/runbooks/DEPLOYMENT_ROLLBACK.md`).
 
 ## Operational Trust Boundary
 
@@ -37,4 +37,4 @@ All new credential issuance can be disabled through `METTLE_CREDENTIAL_ISSUANCE_
 
 ## Provenance
 
-Sources last checked on 2026-08-14: `README.md`, `render.yaml`, `.github/workflows`, `main.py`, `config.py`, `mettle/mcp_server.py`, `mettle/router.py`, `mettle/vcp.py`, and `docs/RELEASE_CHECKLIST.md`.
+Sources last checked on 2026-12-24: `README.md`, `render.yaml`, `.github/workflows`, `main.py`, `config.py`, `mettle/mcp_server.py`, `mettle/router.py`, `mettle/vcp.py`, and `docs/RELEASE_CHECKLIST.md`.

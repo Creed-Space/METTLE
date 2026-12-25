@@ -55,6 +55,20 @@ class TestInitSigning:
         assert signing._public_key is not None
         assert signing._initialized is True
 
+    @pytest.mark.parametrize("environment", ["staging", "prod", " Production ", ""])
+    def test_dev_mode_cannot_mint_a_key_in_an_unknown_environment(
+        self, monkeypatch, environment
+    ):
+        """Any name but development or test counts as production."""
+        monkeypatch.setenv("METTLE_ENVIRONMENT", environment)
+        mock_settings = type(
+            "MockSettings", (), {"vcp_signing_key": "", "dev_mode": True}
+        )()
+
+        with patch("mettle.app_config.settings", mock_settings):
+            assert signing.init_signing() is False
+        assert signing._private_key is None
+
     def test_missing_key_fails_closed_outside_dev_mode(self, monkeypatch):
         monkeypatch.setenv("METTLE_DEV_MODE", "false")
         mock_settings = type(

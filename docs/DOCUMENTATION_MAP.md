@@ -130,6 +130,8 @@ The following remain useful as provenance but are not execution authority:
 * `IMPROVEMENT_REGISTER_2026-08-12.md`
 * `AUDIT_ACTION_PLAN.md`
 * `audit_*_recommendations.md`
+* `audit_bug_investigation.md`
+* `docs/WEBSITE_AUDIT_2026-12-13.md`
 * `_contprompts/mettle_v02_polish_2026-02-03.md`
 * `_contprompts/mettle_production_deployment_2026-02-04.md`
 * `_contprompts/audit_remaining_fixes.md`

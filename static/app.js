@@ -4,6 +4,8 @@
  */
 
 const API_BASE = '/api';
+// A request that never settles would leave the page on its spinner.
+const REQUEST_TIMEOUT_MS = 15000;
 let resultPending = false;
 let badgeCopyTimer = null;
 
@@ -96,18 +98,27 @@ async function apiCall(endpoint, method = 'GET', body = null) {
         options.body = JSON.stringify(body);
     }
 
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    options.signal = controller.signal;
+    const late = `The METTLE server did not reply within ${REQUEST_TIMEOUT_MS / 1000} seconds.`;
     let response;
-    try {
-        response = await fetch(`${API_BASE}${endpoint}`, options);
-    } catch {
-        throw new Error('Could not reach the METTLE server. Check your connection.');
-    }
-
     let data = null;
     try {
-        data = await response.json();
-    } catch {
-        if (response.ok) throw new Error('The METTLE server sent a response this page could not read.');
+        response = await fetch(`${API_BASE}${endpoint}`, options);
+        try {
+            data = await response.json();
+        } catch {
+            if (controller.signal.aborted) throw new Error(late);
+            if (response.ok) throw new Error('The METTLE server sent a response this page could not read.');
+        }
+    } catch (error) {
+        if (response) throw error;
+        throw new Error(controller.signal.aborted
+            ? late
+            : 'Could not reach the METTLE server. Check your connection.');
+    } finally {
+        clearTimeout(timeout);
     }
 
     if (!response.ok) {
@@ -526,7 +537,6 @@ async function handleRetryResult() {
     const run = state;
     elements.retryResultBtn.disabled = true;
     elements.retryResultBtn.classList.add('loading');
-    elements.errorRestartBtn.disabled = true;
     try {
         const result = await apiCall(`/session/${run.sessionId}/result`);
         if (state === run) displayResult(result);
@@ -545,7 +555,6 @@ async function handleRetryResult() {
 function resetResultButtons() {
     elements.retryResultBtn.disabled = false;
     elements.retryResultBtn.classList.remove('loading');
-    elements.errorRestartBtn.disabled = false;
 }
 
 function handleRestart() {

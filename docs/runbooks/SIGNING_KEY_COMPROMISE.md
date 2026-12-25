@@ -35,7 +35,9 @@ access. Treat a reused secret as compromised everywhere it appears.
    old ID. Do not mark a compromised key merely verify-only without incident
    context.
 3. Revoke affected online JTIs where they can be identified. For an HS256 secret,
-   rotate it and regard all old quick badges as unverifiable.
+   rotate it and regard all old quick badges as unverifiable. The same secret
+   (`METTLE_SECRET_KEY`) encrypts stored webhook secrets, so every webhook must be
+   registered again.
 4. Deploy once, verify discovery from an independent network, issue a synthetic
    credential, and reject tampering, expiry, old quick badges, and compromised
    JTIs.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -197,6 +198,250 @@ def test_server_error_retry_guidance_accounts_for_possible_commit(
     assert _assert_valid(result)["error"]["retry"] == expected_retry
 
 
+@pytest.mark.parametrize(
+    ("operation", "expected_retry"),
+    [
+        ("mettle_get_session", "safe_same_operation"),
+        ("mettle_submit_round", "refresh_then_retry"),
+        ("mettle_start_session", "operator_action_required"),
+    ],
+)
+@pytest.mark.parametrize("error", [httpx.ReadError, httpx.RemoteProtocolError])
+def test_lost_connection_is_unavailable_and_may_follow_a_commit(
+    operation: str, expected_retry: str, error: type[httpx.TransportError]
+):
+    envelope = _assert_valid(mcp_server.failure(operation, error("reset by peer")))
+
+    assert envelope["error"]["code"] == "upstream_unavailable"
+    assert envelope["error"]["retry"] == expected_retry
+
+
+@pytest.mark.parametrize(
+    "error", [httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout]
+)
+@pytest.mark.parametrize(
+    "operation", ["mettle_get_session", "mettle_submit_round", "mettle_start_session"]
+)
+def test_a_request_that_never_left_is_safe_to_repeat(
+    operation: str, error: type[httpx.TransportError]
+):
+    envelope = _assert_valid(mcp_server.failure(operation, error("no route")))
+
+    assert envelope["error"]["code"] == "upstream_unavailable"
+    assert envelope["error"]["retry"] == "safe_same_operation"
+
+
+def _http_status_error(status_code: int) -> httpx.HTTPStatusError:
+    request = httpx.Request("POST", "https://mettle.sh/api/session")
+    return httpx.HTTPStatusError(
+        "refused",
+        request=request,
+        response=httpx.Response(status_code, request=request),
+    )
+
+
+@pytest.mark.parametrize(
+    ("operation", "profile"),
+    [
+        ("mettle_answer_challenge", "quick"),
+        ("mettle_cancel_session", "authenticated"),
+        ("mettle_get_round_feedback", "authenticated"),
+    ],
+)
+def test_not_found_does_not_abandon_a_session_that_may_be_live(
+    operation: str, profile: str
+):
+    """These answer 404 for a replay, a finished session or an early read."""
+    envelope = _assert_valid(
+        mcp_server.failure(operation, _http_status_error(404), session_id="ses_a")
+    )
+
+    assert envelope["error"]["code"] == "resource_not_found"
+    assert envelope["error"]["retry"] == "refresh_then_retry"
+    assert [item["operation"] for item in envelope["actions"]] == ["mettle_get_session"]
+    assert envelope["actions"][0]["arguments"] == {
+        "session_id": "ses_a",
+        "profile": profile,
+    }
+
+
+@pytest.mark.asyncio
+async def test_inspecting_a_missing_session_offers_a_new_one():
+    missing = AsyncMock(side_effect=_http_status_error(404))
+    with patch.object(mcp_server, "api_call", missing):
+        result = await mcp_server.call_tool(
+            "mettle_get_session", {"session_id": "ses_gone"}
+        )
+
+    envelope = _assert_valid(result)
+    assert envelope["error"]["retry"] == "start_new_resource"
+    assert [item["operation"] for item in envelope["actions"]] == [
+        "mettle_start_v2_session"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_session_inspection_recognises_a_quick_session_without_a_profile():
+    call = AsyncMock(
+        return_value={
+            "session_id": "ses_q",
+            "status": "in_progress",
+            "completed_challenges": 0,
+            "total_challenges": 3,
+            "current_challenge": {"id": "mtl_1"},
+        }
+    )
+    mcp_server._remember_session_token("ses_q", "tok_q")
+    with patch.object(mcp_server, "api_call", call):
+        result = await mcp_server.call_tool(
+            "mettle_get_session", {"session_id": "ses_q"}
+        )
+
+    assert _assert_valid(result)["snapshot"]["profile"] == "quick"
+    call.assert_awaited_once_with("/session/ses_q", session_token="tok_q")
+
+
+def test_oversize_submission_is_the_callers_to_fix():
+    envelope = _assert_valid(
+        mcp_server.failure(
+            "mettle_verify_suite", _http_status_error(413), session_id="ses_a"
+        )
+    )
+
+    assert envelope["outcome"] == "rejected"
+    assert envelope["error"]["code"] == "request_too_large"
+    assert envelope["error"]["retry"] == "refresh_then_retry"
+
+
+@pytest.mark.asyncio
+async def test_missing_api_key_names_the_setting():
+    with patch.object(mcp_server, "API_KEY", None):
+        result = await mcp_server.call_tool("mettle_list_suites", {})
+
+    error = _assert_valid(result)["error"]
+    assert error["code"] == "authentication_required"
+    assert error["retry"] == "operator_action_required"
+    assert "METTLE_API_KEY" in error["message"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("operation", "arguments"),
+    [
+        ("mettle_get_result", {}),
+        ("mettle_answer_challenge", {"session_id": "ses_a", "answer": "4"}),
+        ("mettle_verify_suite", {"session_id": "ses_a", "suite": "native"}),
+        ("mettle_submit_round", {"session_id": "ses_a", "round_num": 1}),
+        ("mettle_get_round_feedback", {"session_id": "ses_a"}),
+    ],
+)
+async def test_missing_argument_is_rejected_before_any_request(operation, arguments):
+    with patch.object(mcp_server, "api_call", AsyncMock()) as call:
+        result = await mcp_server.call_tool(operation, arguments)
+
+    envelope = _assert_valid(result)
+    assert envelope["outcome"] == "rejected"
+    assert envelope["error"]["code"] == "invalid_request"
+    call.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unreadable_upstream_response_is_not_blamed_on_the_caller():
+    request = httpx.Request("POST", "https://mettle.sh/api/session/start")
+    reply = httpx.Response(200, request=request, text="<html>maintenance</html>")
+    with patch.object(mcp_server.http_client, "post", AsyncMock(return_value=reply)):
+        result = await mcp_server.call_tool("mettle_start_session", {})
+
+    envelope = _assert_valid(result)
+    assert envelope["outcome"] == "failed"
+    assert envelope["error"]["code"] == "upstream_failure"
+    # The session may exist, so starting again blindly could leave two.
+    assert envelope["error"]["retry"] == "operator_action_required"
+    assert "maintenance" not in json.dumps(envelope)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("arguments", "offered"),
+    [
+        ({"session_id": "ses_a"}, [{"session_id": "ses_a", "include_vcp": False}]),
+        ({"session_id": "ses_a", "include_vcp": False}, []),
+    ],
+)
+async def test_unavailable_signer_leaves_the_unsigned_result_reachable(
+    arguments, offered
+):
+    unavailable = AsyncMock(side_effect=_http_status_error(503))
+    with patch.object(mcp_server, "api_call", unavailable):
+        result = await mcp_server.call_tool("mettle_get_v2_result", arguments)
+
+    envelope = _assert_valid(result)
+    assert envelope["error"]["code"] == "dependency_unavailable"
+    assert [item["arguments"] for item in envelope["actions"]] == offered
+
+
+@pytest.mark.asyncio
+async def test_new_sessions_start_ready():
+    quick = {
+        "session_id": "ses_1",
+        "session_token": "tok_1",
+        "difficulty": "basic",
+        "total_challenges": 3,
+        "current_challenge": {"id": "mtl_1", "prompt": "2 + 2", "time_limit_ms": 2500},
+    }
+    with patch.object(mcp_server, "api_call", AsyncMock(return_value=quick)):
+        started = await mcp_server.call_tool("mettle_start_session", {})
+
+    assert _assert_valid(started)["snapshot"]["status"] == "ready"
+
+
+@pytest.mark.asyncio
+async def test_lost_quick_answer_response_can_be_recovered_from_the_real_api():
+    """Drop an accepted answer's response, then follow only the offered actions."""
+    import main
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=main.app), base_url="http://testserver"
+    ) as client:
+        with (
+            patch.object(mcp_server, "http_client", client),
+            patch.object(mcp_server, "API_URL", "http://testserver/api"),
+            patch.object(mcp_server, "API_KEY", None),
+        ):
+            started = _assert_valid(
+                await mcp_server.call_tool("mettle_start_session", {})
+            )
+            first = started["actions"][0]["arguments"]
+            await mcp_server.call_tool(
+                "mettle_answer_challenge", {**first, "answer": "unknown"}
+            )
+
+            replay = _assert_valid(
+                await mcp_server.call_tool(
+                    "mettle_answer_challenge", {**first, "answer": "unknown"}
+                )
+            )
+            assert replay["outcome"] == "rejected"
+            refresh = replay["actions"][0]
+            assert refresh["operation"] == "mettle_get_session"
+
+            current = _assert_valid(
+                await mcp_server.call_tool(refresh["operation"], refresh["arguments"])
+            )
+            following = current["actions"][0]
+            assert following["operation"] == "mettle_answer_challenge"
+            assert following["arguments"]["challenge_id"] != first["challenge_id"]
+            assert current["snapshot"]["current_challenge"]["prompt"]
+
+            resumed = _assert_valid(
+                await mcp_server.call_tool(
+                    following["operation"],
+                    {**following["arguments"], "answer": "unknown"},
+                )
+            )
+            assert resumed["outcome"] == "succeeded"
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("round_num", [True, 0, 6, "1", "1/feedback"])
 async def test_round_paths_reject_non_integer_and_out_of_range_values(round_num):
@@ -374,7 +619,19 @@ async def test_authenticated_single_and_multi_round_mcp_journeys_reach_real_rout
                     complete_answer_shape: dict[str, dict[str, object]] = {
                         name: {} for name in challenge_names
                     }
+                    round_envelope: dict[str, Any] = {}
                     for round_num in (1, 2):
+                        if round_num == 2:
+                            # The first response could have been lost: its
+                            # feedback still carries what the next round needs.
+                            recovered = await mcp_server.call_tool(
+                                "mettle_get_round_feedback",
+                                {"session_id": novel_id, "round_num": 1},
+                            )
+                            assert (
+                                _assert_valid(recovered)["data"]["next_round_data"]
+                                == round_envelope["data"]["next_round_data"]
+                            )
                         round_result = await mcp_server.call_tool(
                             "mettle_submit_round",
                             {
@@ -408,7 +665,9 @@ async def test_failure_emits_bounded_structured_recovery_actions_without_reflect
     assert [a["operation"] for a in cap_env["actions"]] == ["mettle_start_session"]
 
     # State conflict on valid session_id -> inspect session before retrying
-    request = httpx.Request("POST", "https://mettle.sh/api/mettle/sessions/ses_a/verify")
+    request = httpx.Request(
+        "POST", "https://mettle.sh/api/mettle/sessions/ses_a/verify"
+    )
     conflict = httpx.HTTPStatusError(
         "conflict", request=request, response=httpx.Response(409, request=request)
     )

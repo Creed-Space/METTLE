@@ -210,6 +210,20 @@ def test_public_llms_description_get_head_and_static_contract(client) -> None:
     assert "/llms.txt" not in client.get("/openapi.json").json()["paths"]
 
 
+def test_site_icon_is_served_at_the_path_clients_guess(client) -> None:
+    expected = (ROOT / "static/favicon.ico").read_bytes()
+    response = client.get("/favicon.ico")
+    assert response.status_code == 200
+    assert response.content == expected
+    assert response.headers["content-type"].startswith("image/")
+    assert response.headers["cache-control"] == "public, max-age=0, must-revalidate"
+
+    head = client.head("/favicon.ico")
+    assert head.status_code == 200
+    assert head.content == b""
+    assert "/favicon.ico" not in client.get("/openapi.json").json()["paths"]
+
+
 def test_static_gzip_compresses_public_text_only_and_protects_api(client) -> None:
     """Public HTML/CSS/JS compress with Vary while API routes stay uncompressed (BREACH)."""
     page = client.get("/", headers={"Accept-Encoding": "gzip"})

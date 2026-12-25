@@ -102,7 +102,11 @@ MUTATIONS = (
         name="presentation-challenge-replay",
         invariant="A successful holder presentation consumes its nonce once.",
         path="mettle/session_manager.py",
-        original="            await delete(_presentation_key(challenge_id))",
+        original=(
+            "            if not await delete(_presentation_key(challenge_id)):\n"
+            "                raise ValueError("
+            '"Presentation challenge expired or already used")'
+        ),
         replacement=(
             "            # SECURITY MUTANT: presentation challenge remains reusable"
         ),
@@ -126,8 +130,8 @@ MUTATIONS = (
         name="session-cancellation-ownership-inverted",
         invariant="A different user cannot cancel a session.",
         path="mettle/session_manager.py",
-        original='if session["user_id"] != user_id:\n            return False',
-        replacement='if session["user_id"] == user_id:\n            return False',
+        original='if user_id is not None and session.get("user_id") != user_id:',
+        replacement='if user_id is not None and session.get("user_id") == user_id:',
         test="tests/test_v2_api.py::TestCancelSession::test_cancel_wrong_user",
     ),
     Mutation(
@@ -146,6 +150,8 @@ MUTATIONS = (
 
 def _copy_checkout(destination: Path) -> None:
     ignored = shutil.ignore_patterns(
+        ".env",
+        ".env.*",
         ".git",
         ".hypothesis",
         ".mypy_cache",

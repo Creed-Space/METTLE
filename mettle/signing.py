@@ -88,6 +88,7 @@ def init_signing() -> bool:
     # Try settings first (.env support), fall back to raw env var
     pem_key = None
     configured_key_id = os.environ.get("METTLE_VCP_SIGNING_KEY_ID")
+    environment = os.environ.get("METTLE_ENVIRONMENT")
     dev_mode = (os.environ.get("METTLE_DEV_MODE") or "false").lower() == "true"
     try:
         from mettle.app_config import settings
@@ -96,11 +97,18 @@ def init_signing() -> bool:
         configured_key_id = configured_key_id or getattr(
             settings, "vcp_signing_key_id", None
         )
+        if environment is None:
+            environment = getattr(settings, "environment", None)
         dev_mode = getattr(settings, "dev_mode", False) or dev_mode
     except Exception as settings_error:
         logger.debug(
-            "Mettle settings unavailable for VCP signing key lookup: %s", settings_error
+            "Mettle settings unavailable for VCP signing key lookup: %s",
+            type(settings_error).__name__,
         )
+    # Set but blank counts as hosted, as it does in config.py.
+    env_name = ("development" if environment is None else environment).strip().lower()
+    if env_name not in {"development", "test"}:
+        dev_mode = False
     if not pem_key:
         pem_key = os.environ.get("METTLE_VCP_SIGNING_KEY")
     configured_key_id = configured_key_id or "mettle-vcp-v1"
@@ -154,7 +162,10 @@ def _hybrid_setting(name: str, env_name: str) -> str:
 
         return str(getattr(settings, name, "") or "")
     except Exception as settings_error:
-        logger.debug("Mettle hybrid signing settings unavailable: %s", settings_error)
+        logger.debug(
+            "Mettle hybrid signing settings unavailable: %s",
+            type(settings_error).__name__,
+        )
         return ""
 
 
@@ -219,9 +230,23 @@ def require_pq_enabled() -> bool:
             from mettle.app_config import settings
 
             return bool(getattr(settings, "vcp_require_pq", False))
-        except Exception:
-            return False
-    return value.strip().lower() in {"1", "true", "yes", "on"}
+        except Exception as exc:
+            if isinstance(exc, ModuleNotFoundError) and exc.name == "pydantic_settings":
+                # The packaged CLI ships without the server's settings. There is
+                # nothing to read, and this requirement is opt-in.
+                return False
+            logger.error(
+                "METTLE settings could not be read (%s), so Ed25519-only keys are "
+                "refused; set METTLE_VCP_REQUIRE_PQ to true or false",
+                type(exc).__name__,
+            )
+            return True
+    flag = value.strip().lower()
+    if flag in {"0", "false", "f", "no", "n", "off"}:
+        return False
+    if flag not in {"1", "true", "t", "yes", "y", "on"}:
+        logger.error("METTLE_VCP_REQUIRE_PQ is not true or false; treating it as true")
+    return True
 
 
 def sign_attestation(data: bytes) -> str:
@@ -275,7 +300,7 @@ def get_public_key_pem() -> str | None:
             Encoding.PEM, PublicFormat.SubjectPublicKeyInfo
         ).decode("ascii")
     except Exception as exc:
-        logger.debug("Failed to serialize VCP public key: %s", exc)
+        logger.debug("Failed to serialize VCP public key: %s", type(exc).__name__)
     return pem
 
 
@@ -359,7 +384,10 @@ def get_public_keyring() -> dict[str, str]:
 
         raw = raw or getattr(settings, "vcp_verifying_keys", "")
     except Exception as settings_error:
-        logger.debug("Mettle verifying-key settings unavailable: %s", settings_error)
+        logger.debug(
+            "Mettle verifying-key settings unavailable: %s",
+            type(settings_error).__name__,
+        )
 
     cache_key = (_key_id, active_pem, raw)
     if _keyring_cache_key == cache_key and _keyring_cache_value is not None:
@@ -514,5 +542,5 @@ def verify_signature(
     except InvalidSignature:
         return False
     except (AttributeError, binascii.Error, UnicodeError, ValueError, TypeError) as e:
-        logger.debug("Signature verification error: %s", e)
+        logger.debug("Signature verification error: %s", type(e).__name__)
         return False

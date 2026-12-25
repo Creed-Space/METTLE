@@ -9,9 +9,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import secrets
 import time
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any
 
@@ -25,6 +27,7 @@ from mettle.challenge_adapter import ChallengeAdapter
 from mettle.continuity import (
     CONTINUITY_ANSWER_KEY,
     attach_continuity_challenge,
+    reattach_continuity_challenge,
     retire_continuity_secret,
     verify_continuity_answer,
 )
@@ -44,6 +47,8 @@ logger = logging.getLogger(__name__)
 
 # TTLs in seconds
 ACTIVE_SESSION_TTL = 300  # 5 minutes
+# How long a session that used its whole budget stays readable as expired.
+EXPIRY_GRACE = 60
 COMPLETED_SESSION_TTL = 3600  # 1 hour
 RATE_LIMIT_WINDOW = 3600  # 1 hour
 
@@ -54,6 +59,14 @@ SESSION_LOCK_TTL = 30
 PRESENTATION_CHALLENGE_TTL = 60
 MAX_PRESENTATION_CHALLENGES_PER_MINUTE = 60
 
+_OPEN_STATUSES = frozenset(
+    {
+        SessionStatus.CREATED.value,
+        SessionStatus.CHALLENGES_GENERATED.value,
+        SessionStatus.IN_PROGRESS.value,
+    }
+)
+
 
 class SessionRateLimitError(ValueError):
     """Session creation quota exceeded, with an HTTP retry hint."""
@@ -61,6 +74,18 @@ class SessionRateLimitError(ValueError):
     def __init__(self, message: str, retry_after: int) -> None:
         super().__init__(message)
         self.retry_after = retry_after
+
+
+class SessionNotFoundError(ValueError):
+    """Raised when a session cannot be found or has expired."""
+
+
+class SessionForbiddenError(PermissionError):
+    """Raised when a caller attempts to access a session owned by another user."""
+
+
+class SessionBusyError(ValueError):
+    """Raised when another request currently holds the session's transition lock."""
 
 
 _RATE_RESERVATION_SCRIPT = """
@@ -71,7 +96,9 @@ if active_count >= tonumber(ARGV[2]) then return -1 end
 local hourly_count = tonumber(redis.call('GET', KEYS[2]) or '0')
 if hourly_count >= tonumber(ARGV[3]) then return -2 end
 redis.call('ZADD', KEYS[1], now + tonumber(ARGV[4]), ARGV[1])
-redis.call('EXPIRE', KEYS[1], tonumber(ARGV[4]))
+if redis.call('TTL', KEYS[1]) < tonumber(ARGV[4]) then
+  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[4]))
+end
 hourly_count = redis.call('INCR', KEYS[2])
 if hourly_count == 1 then
   redis.call('EXPIRE', KEYS[2], tonumber(ARGV[5]))
@@ -92,6 +119,21 @@ if redis.call('GET', KEYS[1]) == ARGV[1] then
 end
 return 0
 """
+
+# Checks the lock and writes in one step, so a request that lost its lock can never
+# overwrite the one that took it.
+_LOCKED_WRITE_SCRIPT = """
+if redis.call('GET', KEYS[2]) ~= ARGV[1] then
+  return 0
+end
+redis.call('SET', KEYS[1], ARGV[2], 'EX', tonumber(ARGV[3]))
+return 1
+"""
+
+# The session lock that the current request holds, if any.
+_held_lock_token: ContextVar[str | None] = ContextVar(
+    "mettle_held_lock_token", default=None
+)
 
 _RATE_RESERVATION_RELEASE_SCRIPT = """
 local removed = redis.call('ZREM', KEYS[1], ARGV[1])
@@ -126,6 +168,19 @@ def _presentation_key(challenge_id: str) -> str:
 def _presentation_rate_key(user_id: str) -> str:
     minute = int(time.time() // 60)
     return f"{settings.redis_namespace}:presentation-rate:{user_id}:{minute}"
+
+
+def _active_session_lifetime(time_budget_ms: Any) -> int:
+    """Seconds an active session lives: ACTIVE_SESSION_TTL, or its budget and grace if longer.
+
+    Without the grace, the record would vanish in the instant its budget ended,
+    and its owner would read "not found" instead of "expired".
+    """
+    try:
+        budget_s = math.ceil(float(time_budget_ms) / 1000)
+    except (TypeError, ValueError, OverflowError):
+        budget_s = 0
+    return max(ACTIVE_SESSION_TTL, budget_s + EXPIRY_GRACE)
 
 
 def _compute_session_elapsed_ms(session: dict[str, Any]) -> int:
@@ -193,7 +248,11 @@ class SessionManager:
         # check and increment later. Any generation/storage failure releases the
         # reservation below.
         session_id = secrets.token_urlsafe(32)
-        await self._reserve_rate_limits(user_id, session_id)
+        # The quota slot lives exactly as long as the session it reserves.
+        session_ttl = _active_session_lifetime(
+            self._time_budget_ms(resolved_suites, difficulty)
+        )
+        await self._reserve_rate_limits(user_id, session_id, session_ttl)
 
         try:
             return await self._create_reserved_session(
@@ -226,9 +285,6 @@ class SessionManager:
     ) -> tuple[str, dict[str, Any], dict[str, Any]]:
         """Generate and persist a session after its Redis quota reservation."""
         now = datetime.now(tz=timezone.utc)
-        expires_at = datetime.fromtimestamp(
-            now.timestamp() + ACTIVE_SESSION_TTL, tz=timezone.utc
-        )
 
         # Generate challenges for each suite
         client_challenges: dict[str, Any] = {}
@@ -277,17 +333,14 @@ class SessionManager:
             client_challenges[LLM_DYNAMIC_SUITE] = client
             server_answers[LLM_DYNAMIC_SUITE] = server
 
-        # Calculate time budget
-        has_novel = MULTI_ROUND_SUITE in resolved_suites
-        from scripts.engine import NovelReasoningChallenges
+        time_budget_ms = self._time_budget_ms(resolved_suites, difficulty)
 
-        if has_novel:
-            params = NovelReasoningChallenges.DIFFICULTY_PARAMS[difficulty]
-            time_budget_ms = (
-                params["time_budget_s"] * 1000 + len(resolved_suites) * 30000
-            )
-        else:
-            time_budget_ms = len(resolved_suites) * 30000  # 30s per single-shot suite
+        # A session must outlive its own time budget, or a slow session still
+        # inside its budget vanishes instead of being marked expired.
+        session_ttl = _active_session_lifetime(time_budget_ms)
+        expires_at = datetime.fromtimestamp(
+            now.timestamp() + session_ttl, tz=timezone.utc
+        )
 
         presence_state = None
         issued_client_challenges = client_challenges
@@ -352,10 +405,8 @@ class SessionManager:
 
         # Store in Redis
         pipe = self.redis.pipeline()
-        pipe.setex(_key(session_id), ACTIVE_SESSION_TTL, json.dumps(session_meta))
-        pipe.setex(
-            _key(session_id, "answers"), ACTIVE_SESSION_TTL, json.dumps(server_answers)
-        )
+        pipe.setex(_key(session_id), session_ttl, json.dumps(session_meta))
+        pipe.setex(_key(session_id, "answers"), session_ttl, json.dumps(server_answers))
         await pipe.execute()
 
         return session_id, issued_client_challenges, session_meta
@@ -374,28 +425,42 @@ class SessionManager:
             return None
         return json.loads(raw)
 
-    async def cancel_session(self, session_id: str, user_id: str) -> bool:
-        """Cancel a session. Returns False if not found or wrong user."""
-        async with self._session_lock(session_id):
-            return await self._cancel_session(session_id, user_id)
+    async def _owned_session(
+        self, session_id: str, user_id: str | None
+    ) -> dict[str, Any]:
+        """Load a session for its owner. ``None`` skips the owner check.
 
-    async def _cancel_session(self, session_id: str, user_id: str) -> bool:
+        Every change calls this twice: first to turn a stranger away before they can
+        hold the owner's lock, then again for the state that the lock protects.
+        """
         session = await self.get_session(session_id)
         if session is None:
+            raise SessionNotFoundError("Session not found")
+        if user_id is not None and session.get("user_id") != user_id:
+            raise SessionForbiddenError("Not your session")
+        return session
+
+    async def cancel_session(self, session_id: str, user_id: str) -> bool:
+        """Cancel a session. Returns False if not found or wrong user."""
+        try:
+            await self._owned_session(session_id, user_id)
+            async with self._session_lock(session_id):
+                return await self._cancel_session(session_id, user_id)
+        except (SessionNotFoundError, SessionForbiddenError):
             return False
-        if session["user_id"] != user_id:
-            return False
+
+    async def _cancel_session(self, session_id: str, user_id: str) -> bool:
+        session = await self._owned_session(session_id, user_id)
         if session["status"] in (
             SessionStatus.COMPLETED.value,
             SessionStatus.CANCELLED.value,
+            SessionStatus.EXPIRED.value,
         ):
             return False
 
         session["status"] = SessionStatus.CANCELLED.value
         session["ended_at"] = time.time()
-        await self.redis.setex(
-            _key(session_id), COMPLETED_SESSION_TTL, json.dumps(session)
-        )
+        await self._write_session(session_id, session, COMPLETED_SESSION_TTL)
         await self._delete_session_answers(session_id)
         await self._remove_active_session(user_id, session_id)
         return True
@@ -408,14 +473,21 @@ class SessionManager:
         suite: str,
         answers: dict[str, Any],
         presence_proof: dict[str, Any] | None = None,
+        *,
+        expected_user_id: str | None = None,
     ) -> dict[str, Any]:
         """Verify answers for a single-shot suite.
 
         Returns evaluation results. Raises ValueError on invalid state.
         """
+        await self._owned_session(session_id, expected_user_id)
         async with self._session_lock(session_id):
             return await self._verify_single_shot(
-                session_id, suite, answers, presence_proof
+                session_id,
+                suite,
+                answers,
+                presence_proof,
+                expected_user_id=expected_user_id,
             )
 
     async def _verify_single_shot(
@@ -424,10 +496,10 @@ class SessionManager:
         suite: str,
         answers: dict[str, Any],
         presence_proof: dict[str, Any] | None = None,
+        *,
+        expected_user_id: str | None = None,
     ) -> dict[str, Any]:
-        session = await self.get_session(session_id)
-        if session is None:
-            raise ValueError("Session not found")
+        session = await self._owned_session(session_id, expected_user_id)
 
         if session["status"] not in (
             SessionStatus.CHALLENGES_GENERATED.value,
@@ -532,7 +604,7 @@ class SessionManager:
             session_id=session_id,
             completed=session["status"] == SessionStatus.COMPLETED.value,
         )
-        await self.redis.setex(_key(session_id), ttl, json.dumps(session))
+        await self._write_session(session_id, session, ttl)
         if completed:
             # Persistence is the authority for completion. Release quota and
             # purge server-side answers only after it succeeds, so a signer or
@@ -552,14 +624,21 @@ class SessionManager:
         round_num: int,
         answers: dict[str, Any],
         presence_proof: dict[str, Any] | None = None,
+        *,
+        expected_user_id: str | None = None,
     ) -> dict[str, Any]:
         """Submit answers for a multi-round challenge round.
 
         Returns round evaluation with feedback. Raises ValueError on invalid state.
         """
+        await self._owned_session(session_id, expected_user_id)
         async with self._session_lock(session_id):
             return await self._submit_round_answer(
-                session_id, round_num, answers, presence_proof
+                session_id,
+                round_num,
+                answers,
+                presence_proof,
+                expected_user_id=expected_user_id,
             )
 
     async def _submit_round_answer(
@@ -568,10 +647,10 @@ class SessionManager:
         round_num: int,
         answers: dict[str, Any],
         presence_proof: dict[str, Any] | None = None,
+        *,
+        expected_user_id: str | None = None,
     ) -> dict[str, Any]:
-        session = await self.get_session(session_id)
-        if session is None:
-            raise ValueError("Session not found")
+        session = await self._owned_session(session_id, expected_user_id)
 
         if MULTI_ROUND_SUITE not in session["suites"]:
             raise ValueError("Session does not include novel-reasoning suite")
@@ -728,7 +807,7 @@ class SessionManager:
             session_id=session_id,
             completed=session["status"] == SessionStatus.COMPLETED.value,
         )
-        await self.redis.setex(_key(session_id), ttl, json.dumps(session))
+        await self._write_session(session_id, session, ttl)
         if session["status"] == SessionStatus.COMPLETED.value:
             # Keep the reservation if any presence or persistence step fails.
             # A later ZREM failure can only overcount, which is the safe side of
@@ -748,23 +827,88 @@ class SessionManager:
         }
 
     async def get_round_feedback(
-        self, session_id: str, round_num: int
+        self,
+        session_id: str,
+        round_num: int,
+        *,
+        session: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
-        """Get feedback for a completed round."""
-        session = await self.get_session(session_id)
+        """Get feedback for a completed round.
+
+        The latest round of an open session also carries ``next_round_data``, so
+        an owner whose submission response was lost can still see the prompt it
+        was issued. Its clock keeps running; nothing is reissued.
+        """
+        if session is None:
+            session = await self.get_session(session_id)
         if session is None:
             return None
 
         for rd in session.get("round_data", []):
             if rd["round"] == round_num:
-                return rd
+                return {
+                    **rd,
+                    "next_round_data": await self._outstanding_round(
+                        session, round_num
+                    ),
+                }
         return None
+
+    async def outstanding_challenge(
+        self, session: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Repeat the one challenge an open Presence session is waiting on.
+
+        Presence sessions disclose their challenges one at a time, so a lost
+        response would otherwise hide the next. Nothing is reissued or re-timed.
+        """
+        presence = session.get("presence")
+        if not presence or session["status"] not in _OPEN_STATUSES:
+            return None
+        action = str(presence["current_action"])
+        kind, _, name = action.partition(":")
+        if kind == "round" and name != "1":
+            payload = await self._outstanding_round(session, int(name) - 1)
+            return None if payload is None else {MULTI_ROUND_SUITE: payload}
+        suite = MULTI_ROUND_SUITE if kind == "round" else name
+        return {
+            suite: reattach_continuity_challenge(
+                presence, action, presence["client_challenges"][suite]
+            )
+        }
+
+    async def _outstanding_round(
+        self, session: dict[str, Any], round_num: int
+    ) -> dict[str, Any] | None:
+        """Rebuild the already-issued round after ``round_num``, if it is live."""
+        if (
+            session["status"] not in _OPEN_STATUSES
+            or round_num != session.get("current_round")
+            or MULTI_ROUND_SUITE in session.get("suites_completed", [])
+        ):
+            return None
+        server_answers = await self.get_session_answers(session["session_id"]) or {}
+        novel_server = server_answers.get(MULTI_ROUND_SUITE)
+        if not novel_server:
+            return None
+        payload = self._novel_round_payload(novel_server, round_num + 1)
+        if session.get("presence"):
+            return reattach_continuity_challenge(
+                session["presence"], f"round:{round_num + 1}", payload
+            )
+        return payload
 
     # ---- Results ----
 
-    async def get_result(self, session_id: str) -> dict[str, Any] | None:
+    async def get_result(
+        self,
+        session_id: str,
+        *,
+        session: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
         """Get final results for a session. Returns None if not completed."""
-        session = await self.get_session(session_id)
+        if session is None:
+            session = await self.get_session(session_id)
         if session is None:
             return None
 
@@ -935,7 +1079,10 @@ class SessionManager:
                 raise RuntimeError(
                     "Redis client cannot consume presentation challenges"
                 )
-            await delete(_presentation_key(challenge_id))
+            # Redis says how many keys it removed. That decides which request was
+            # first, even if a long pause let this one outlive its lock.
+            if not await delete(_presentation_key(challenge_id)):
+                raise ValueError("Presentation challenge expired or already used")
             return challenge
 
     # ---- Iteration Curve Analysis ----
@@ -1043,7 +1190,9 @@ class SessionManager:
                 RATE_LIMIT_WINDOW,
             )
 
-    async def _reserve_rate_limits(self, user_id: str, session_id: str) -> None:
+    async def _reserve_rate_limits(
+        self, user_id: str, session_id: str, ttl: int = ACTIVE_SESSION_TTL
+    ) -> None:
         """Atomically reserve active-session and hourly quota in Redis."""
         eval_fn = getattr(self.redis, "eval", None)
         if not callable(eval_fn):
@@ -1053,7 +1202,7 @@ class SessionManager:
             await self._check_rate_limits(user_id)
             pipe = self.redis.pipeline()
             pipe.sadd(_rate_key(user_id, "active"), session_id)
-            pipe.expire(_rate_key(user_id, "active"), ACTIVE_SESSION_TTL)
+            pipe.expire(_rate_key(user_id, "active"), ttl)
             pipe.incr(_rate_key(user_id, "hourly"))
             pipe.expire(_rate_key(user_id, "hourly"), RATE_LIMIT_WINDOW)
             await pipe.execute()
@@ -1067,7 +1216,7 @@ class SessionManager:
             session_id,
             MAX_ACTIVE_SESSIONS_PER_USER,
             MAX_SESSIONS_PER_HOUR,
-            ACTIVE_SESSION_TTL,
+            ttl,
             RATE_LIMIT_WINDOW,
             int(time.time()),
         )
@@ -1075,13 +1224,22 @@ class SessionManager:
             raise SessionRateLimitError(
                 f"Maximum active sessions ({MAX_ACTIVE_SESSIONS_PER_USER}) exceeded. "
                 "Complete or cancel existing sessions.",
-                ACTIVE_SESSION_TTL,
+                await self._seconds_until_slot(user_id),
             )
         if result == -2:
             raise SessionRateLimitError(
                 f"Hourly session limit ({MAX_SESSIONS_PER_HOUR}) exceeded. Try again later.",
                 RATE_LIMIT_WINDOW,
             )
+
+    async def _seconds_until_slot(self, user_id: str) -> int:
+        """When the first active session ends by itself, if none is completed or cancelled."""
+        first = await self.redis.zrange(
+            _rate_key(user_id, "active"), 0, 0, withscores=True
+        )
+        if not first:
+            return 1
+        return max(1, math.ceil(float(first[0][1]) - time.time()))
 
     async def _release_rate_reservation(self, user_id: str, session_id: str) -> None:
         """Release active and hourly quota after failed session construction."""
@@ -1124,19 +1282,29 @@ class SessionManager:
         token = secrets.token_urlsafe(24)
         acquired = await set_fn(lock_key, token, nx=True, ex=SESSION_LOCK_TTL)
         if not acquired:
-            raise ValueError("Session operation already in progress")
+            raise SessionBusyError("Session operation already in progress")
         owner = asyncio.current_task()
         if owner is None:
             raise RuntimeError("Session lock requires an active asyncio task")
         refresh_task = asyncio.create_task(
             self._refresh_session_lock(lock_key, token, owner)
         )
+        outer = _held_lock_token.set(token)
         try:
             yield
         finally:
             refresh_task.cancel()
+            try:
+                # Started before anything else is awaited, so that a second
+                # cancellation cannot leave the lock behind.
+                await asyncio.shield(eval_fn(_LOCK_RELEASE_SCRIPT, 1, lock_key, token))
+            except Exception as exc:
+                # The token check and short TTL make expiry the safe fallback.
+                # A release outage must not conceal an already committed answer.
+                logger.error("session_lock_release_failed: %s", type(exc).__name__)
+            finally:
+                _held_lock_token.reset(outer)
             await asyncio.gather(refresh_task, return_exceptions=True)
-            await asyncio.shield(eval_fn(_LOCK_RELEASE_SCRIPT, 1, lock_key, token))
 
     async def _refresh_session_lock(
         self,
@@ -1145,26 +1313,25 @@ class SessionManager:
         owner: asyncio.Task[Any],
     ) -> None:
         """Renew a held lock; cancel its owner if exclusivity is lost."""
-        eval_fn = self.redis.eval
-        try:
-            while True:
-                await asyncio.sleep(max(1.0, SESSION_LOCK_TTL / 3))
-                renewed = await eval_fn(
+        while True:
+            await asyncio.sleep(max(1.0, SESSION_LOCK_TTL / 3))
+            try:
+                renewed = await self.redis.eval(
                     _LOCK_REFRESH_SCRIPT,
                     1,
                     lock_key,
                     token,
                     SESSION_LOCK_TTL,
                 )
-                if int(renewed) != 1:
-                    logger.error("session_lock_lease_lost")
-                    owner.cancel()
-                    return
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("session_lock_refresh_failed")
-            owner.cancel()
+            except Exception as exc:
+                # The lease outlasts one missed renewal, so try again. No write
+                # can follow a lost lock: `_write_session` checks it.
+                logger.warning("session_lock_refresh_failed: %s", type(exc).__name__)
+                continue
+            if int(renewed) != 1:
+                logger.error("session_lock_lease_lost")
+                owner.cancel()
+                return
 
     # ---- Helpers ----
 
@@ -1197,33 +1364,93 @@ class SessionManager:
         return suites
 
     @staticmethod
+    def _time_budget_ms(resolved_suites: list[str], difficulty: str) -> int:
+        """30 s per suite, plus the novel-reasoning budget when Suite 10 is selected."""
+        if MULTI_ROUND_SUITE not in resolved_suites:
+            return len(resolved_suites) * 30000  # 30s per single-shot suite
+        from scripts.engine import NovelReasoningChallenges
+
+        params = NovelReasoningChallenges.DIFFICULTY_PARAMS[difficulty]
+        return params["time_budget_s"] * 1000 + len(resolved_suites) * 30000
+
+    @staticmethod
     def _remaining_active_ttl(session: dict[str, Any]) -> int:
         """Return a TTL that cannot extend the server-issued absolute expiry."""
         expires_at = datetime.fromisoformat(session["expires_at"])
         remaining = int(expires_at.timestamp() - time.time())
-        return max(1, min(ACTIVE_SESSION_TTL, remaining))
+        lifetime = _active_session_lifetime(session.get("time_budget_ms", 0))
+        return max(1, min(lifetime, remaining))
 
-    async def _enforce_time_budget(self, session: dict[str, Any]) -> None:
-        """Expire sessions whose authoritative wall-clock budget has elapsed."""
+    @staticmethod
+    def _budget_elapsed(session: dict[str, Any], now_ts: float) -> bool:
+        """Whether an open session has outlived its authoritative time budget."""
+        if session["status"] not in _OPEN_STATUSES:
+            return False
         start_time = session.get("start_time")
         if start_time is None:
             start_time = datetime.fromisoformat(session["created_at"]).timestamp()
             session["start_time"] = start_time
-        now_ts = time.time()
-        elapsed_ms = (now_ts - float(start_time)) * 1000
-        if elapsed_ms <= float(session["time_budget_ms"]):
-            return
+        return (now_ts - float(start_time)) * 1000 > float(session["time_budget_ms"])
 
+    async def settle_time_budget(self, session: dict[str, Any]) -> dict[str, Any]:
+        """Record an elapsed budget before an owner reads the session.
+
+        Without this, a session that can no longer accept an answer keeps
+        reporting itself as open until someone tries to submit one.
+        """
+        now_ts = time.time()
+        if "time_budget_ms" not in session or not self._budget_elapsed(session, now_ts):
+            return session
+        session_id = session["session_id"]
+        try:
+            async with self._session_lock(session_id):
+                current = await self.get_session(session_id)
+                if current is None:
+                    return session
+                if self._budget_elapsed(current, now_ts):
+                    await self._expire_session(current, now_ts)
+                return current
+        except SessionBusyError:
+            # The request holding the lock decides this session's outcome.
+            return session
+
+    async def _enforce_time_budget(self, session: dict[str, Any]) -> None:
+        """Expire sessions whose authoritative wall-clock budget has elapsed."""
+        now_ts = time.time()
+        if not self._budget_elapsed(session, now_ts):
+            return
+        await self._expire_session(session, now_ts)
+        raise ValueError("Session time budget exceeded")
+
+    async def _expire_session(self, session: dict[str, Any], now_ts: float) -> None:
+        """Persist expiry, purge answers and release the active-session slot."""
         session["status"] = SessionStatus.EXPIRED.value
         session["ended_at"] = now_ts
-        await self.redis.setex(
-            _key(session["session_id"]),
-            COMPLETED_SESSION_TTL,
-            json.dumps(session),
-        )
+        await self._write_session(session["session_id"], session, COMPLETED_SESSION_TTL)
         await self._delete_session_answers(session["session_id"])
         await self._remove_active_session(session["user_id"], session["session_id"])
-        raise ValueError("Session time budget exceeded")
+
+    async def _write_session(
+        self, session_id: str, session: dict[str, Any], ttl: int
+    ) -> None:
+        """Store a session, but only while this request still holds its lock."""
+        token = _held_lock_token.get()
+        if token is None:
+            # Compatibility for small in-memory test fakes only: they have no lock.
+            await self.redis.setex(_key(session_id), ttl, json.dumps(session))
+            return
+        written = await self.redis.eval(
+            _LOCKED_WRITE_SCRIPT,
+            2,
+            _key(session_id),
+            _key(session_id, "lock"),
+            token,
+            json.dumps(session),
+            ttl,
+        )
+        if int(written) != 1:
+            logger.error("session_lock_lost_before_write")
+            raise SessionBusyError("Session operation already in progress")
 
     async def _delete_session_answers(self, session_id: str) -> None:
         """Remove server-side expected answers immediately once a session terminates."""

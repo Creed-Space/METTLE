@@ -12,6 +12,7 @@ import os
 import secrets
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from typing import cast
 
 from sqlalchemy import (
     Boolean,
@@ -19,7 +20,9 @@ from sqlalchemy import (
     DateTime,
     Integer,
     String,
+    Table,
     Text,
+    bindparam,
     create_engine,
     case,
     inspect,
@@ -28,6 +31,7 @@ from sqlalchemy import (
     text,
     update,
 )
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 
@@ -54,12 +58,27 @@ def _build_engine(database_url: str):
             database_url,
             connect_args={"check_same_thread": False},
         )
-    return create_engine(database_url, pool_pre_ping=True)
+    url = make_url(database_url)
+    if url.drivername == "postgresql":
+        # Name the driver that requirements.txt installs. SQLAlchemy 2.1 would
+        # otherwise look for psycopg 3 and fail to start.
+        url = url.set(drivername="postgresql+psycopg2")
+    return create_engine(url, pool_pre_ping=True)
 
 
 engine = _build_engine(DATABASE_URL)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 logger = logging.getLogger(__name__)
+
+
+def public_address() -> str:
+    """Say where the database is, and never who connects to it or how.
+
+    ``urlparse`` misreads a password with a slash in it and quotes part of it in
+    its error, so this uses the parser that opens the connection.
+    """
+    url = make_url(DATABASE_URL)
+    return URL.create(url.drivername, host=url.host, port=url.port).render_as_string()
 
 
 def configure_database(database_url: str) -> None:
@@ -196,6 +215,10 @@ _MIGRATION_LOCK_ID = int.from_bytes(
 ) & ((1 << 63) - 1)
 
 
+class WebhookSecretError(RuntimeError):
+    """A stored webhook secret cannot be read with the current key."""
+
+
 def _webhook_cipher_key() -> bytes | None:
     """Derive a 256-bit key for encrypting stored webhook secrets at rest."""
     secret_key = os.environ.get("METTLE_SECRET_KEY", "").strip()
@@ -227,16 +250,22 @@ def _decrypt_webhook_secret(stored: str | None) -> str | None:
         return stored
     key = _webhook_cipher_key()
     if key is None:
-        raise RuntimeError(
+        raise WebhookSecretError(
             "METTLE_SECRET_KEY required to decrypt stored webhook secret"
         )
+    from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-    raw = base64.urlsafe_b64decode(
-        stored.removeprefix(_WEBHOOK_CIPHERTEXT_PREFIX).encode("ascii")
-    )
-    nonce, ciphertext = raw[:12], raw[12:]
-    return AESGCM(key).decrypt(nonce, ciphertext, None).decode("utf-8")
+    try:
+        raw = base64.urlsafe_b64decode(
+            stored.removeprefix(_WEBHOOK_CIPHERTEXT_PREFIX).encode("ascii")
+        )
+        nonce, ciphertext = raw[:12], raw[12:]
+        return AESGCM(key).decrypt(nonce, ciphertext, None).decode("utf-8")
+    except (InvalidTag, ValueError) as exc:
+        raise WebhookSecretError(
+            "Stored webhook secret does not match the current METTLE_SECRET_KEY"
+        ) from exc
 
 
 def _upgrade_webhook_secret_column(connection) -> None:
@@ -290,13 +319,21 @@ def _upgrade_api_key_digests(connection) -> None:
                 break
             counter += 1
 
-    for record_id, digest in temporary.items():
+    if not targets:
+        return
+    rewrite = (
+        update(cast(Table, DBAPIKey.__table__))
+        .where(DBAPIKey.id == bindparam("target_id"))
+        .values(api_key=bindparam("new_digest"))
+    )
+    # Finish every temporary assignment before publishing any final digest.
+    for phase in (temporary, targets):
         connection.execute(
-            update(DBAPIKey).where(DBAPIKey.id == record_id).values(api_key=digest)
-        )
-    for record_id, digest in targets.items():
-        connection.execute(
-            update(DBAPIKey).where(DBAPIKey.id == record_id).values(api_key=digest)
+            rewrite,
+            [
+                {"target_id": record_id, "new_digest": digest}
+                for record_id, digest in phase.items()
+            ],
         )
 
 
@@ -430,16 +467,21 @@ def update_session_results(
     completed: bool = False,
     badge_info: dict | None = None,
 ) -> bool:
-    """Update session results."""
+    """Add a session's latest results. Results already stored are never dropped."""
     try:
         with get_db() as db:
             db_session = (
-                db.query(DBSession).filter(DBSession.session_id == session_id).first()
+                db.query(DBSession)
+                .filter(DBSession.session_id == session_id)
+                .with_for_update()
+                .first()
             )
             if db_session:
-                db_session.results_json = json.dumps(
-                    [_model_json_dict(result) for result in results]
-                )
+                # A slow write for one answer can arrive after the next answer's.
+                if len(results) >= len(json.loads(db_session.results_json or "[]")):
+                    db_session.results_json = json.dumps(
+                        [_model_json_dict(result) for result in results]
+                    )
                 db_session.completed = bool(db_session.completed or completed)
                 if db_session.badge_info_json:
                     existing_badge = json.loads(db_session.badge_info_json)
@@ -449,7 +491,7 @@ def update_session_results(
                         )
                 elif badge_info is not None:
                     db_session.badge_info_json = json.dumps(badge_info, default=str)
-                if completed:
+                if completed and db_session.completed_at is None:
                     db_session.completed_at = datetime.now(timezone.utc)
                 db.commit()
                 return True
@@ -479,6 +521,7 @@ def get_recent_sessions(max_age_seconds: int = 1800, limit: int = 5000) -> list[
                     "challenges": json.loads(row.challenges_json),
                     "results": json.loads(row.results_json),
                     "completed": row.completed,
+                    "completed_at": row.completed_at,
                     "created_at": row.created_at,
                     "access_token_hash": row.access_token_hash,
                     "badge_info": json.loads(row.badge_info_json)
@@ -779,22 +822,38 @@ def get_webhook(entity_id: str) -> dict | None:
 
 
 def get_webhooks(limit: int = 1000, *, raise_on_error: bool = False) -> list[dict]:
-    """Load persisted webhook registrations for restart recovery."""
+    """Load persisted webhook registrations for restart recovery.
+
+    A registration whose secret was sealed with an earlier ``METTLE_SECRET_KEY``
+    is left out rather than delivered unsigned. Its owner must register again;
+    rotating the key must not stop the service from starting.
+    """
     try:
         with get_db() as db:
             rows = db.query(DBWebhook).order_by(DBWebhook.created_at.asc()).limit(limit)
-            return [
-                {
-                    "entity_id": row.entity_id,
-                    "url": row.url,
-                    "events": json.loads(row.events_json),
-                    "secret": _decrypt_webhook_secret(row.secret),
-                    "created_at": row.created_at.isoformat()
-                    if row.created_at
-                    else None,
-                }
-                for row in rows
-            ]
+            recovered = []
+            for row in rows:
+                try:
+                    secret = _decrypt_webhook_secret(row.secret)
+                except WebhookSecretError:
+                    logger.error(
+                        "Webhook secret is unreadable with the current key; "
+                        "registration disabled for entity %s",
+                        row.entity_id,
+                    )
+                    continue
+                recovered.append(
+                    {
+                        "entity_id": row.entity_id,
+                        "url": row.url,
+                        "events": json.loads(row.events_json),
+                        "secret": secret,
+                        "created_at": row.created_at.isoformat()
+                        if row.created_at
+                        else None,
+                    }
+                )
+            return recovered
     except Exception as exc:
         logger.error("Database load-webhooks failed: %s", type(exc).__name__)
         if raise_on_error:
@@ -802,8 +861,8 @@ def get_webhooks(limit: int = 1000, *, raise_on_error: bool = False) -> list[dic
         return []
 
 
-def delete_webhook(entity_id: str) -> bool:
-    """Delete a webhook registration."""
+def delete_webhook(entity_id: str, *, raise_on_error: bool = False) -> bool:
+    """Delete a webhook registration. False means there was none to delete."""
     try:
         with get_db() as db:
             result = (
@@ -813,6 +872,8 @@ def delete_webhook(entity_id: str) -> bool:
             return result > 0
     except Exception as exc:
         logger.error("Database delete-webhook failed: %s", type(exc).__name__)
+        if raise_on_error:
+            raise RuntimeError("Webhook persistence unavailable") from exc
         return False
 
 

@@ -31,6 +31,8 @@ services:
         value: mettle-vcp-v1
       - key: METTLE_ALLOWED_ORIGINS
         value: https://mettle.sh,https://www.mettle.sh,https://mettle.is,https://www.mettle.is
+      - key: METTLE_CORS_ORIGINS
+        value: https://mettle.sh,https://www.mettle.sh,https://mettle.is,https://www.mettle.is
       - key: METTLE_TRUSTED_HOSTS
         value: mettle.sh,www.mettle.sh,mettle.is,www.mettle.is,mettle-api.onrender.com
       - key: METTLE_USE_DATABASE

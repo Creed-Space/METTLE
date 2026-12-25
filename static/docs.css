@@ -3,8 +3,8 @@
    Read mode: editorial precision, scannable hierarchy, zero chrome bloat
    ============================================= */
 
-.docs-container { max-width: 1180px; }
-.docs-main-new { max-width: 1100px; margin: 0 auto; padding-bottom: 5rem; }
+.docs-container { max-width: 1184px; }
+.docs-main-new { padding-bottom: 5rem; }
 .docs-layout { display: grid; grid-template-columns: 224px minmax(0, 1fr); gap: 3.5rem; align-items: start; }
 
 .docs-breadcrumb {
@@ -266,7 +266,7 @@
 .docs-content-new th, .docs-content-new td { padding: 0.75rem 1rem; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
 .docs-content-new tbody tr:last-child td { border-bottom: none; }
 .docs-content-new th { background: var(--surface-2); font: 600 0.75rem/1.4 var(--font-mono); text-transform: uppercase; letter-spacing: 0.07em; color: var(--ink); }
-.docs-content-new td { font-size: 0.875rem; color: var(--ink-muted); line-height: 1.55; font-variant-numeric: tabular-nums; }
+.docs-content-new td { font-size: 0.875rem; color: var(--ink-muted); line-height: 1.55; }
 .docs-content-new tbody tr:nth-child(even) { background: rgba(255, 255, 255, 0.015); }
 .docs-content-new tbody tr:hover { background: rgba(45, 212, 191, 0.04); }
 
@@ -279,6 +279,8 @@
     font-size: 0.85em;
     color: var(--accent-bright);
     font-family: var(--font-mono);
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
 }
 
 /* Semantic HTTP Method Badges & Path Params */
@@ -475,6 +477,12 @@
     body:has(.mobile-menu-btn[aria-expanded="true"]) .back-to-top { display: none; }
 }
 
+/* A transparent border shows in high-contrast modes, so mark only the current entry. */
+@media (forced-colors: active) {
+    .toc-item { border-color: Canvas; }
+    .toc-item.active, .lang-tab.is-active { forced-color-adjust: none; background: Highlight; border-color: Highlight; color: HighlightText; }
+}
+
 @media print {
     .toc-sidebar, .heading-permalink, .lang-tabs, .lang-jump, .docs-breadcrumb, .back-to-top { display: none !important; }
     .docs-layout { display: block; }
@@ -484,8 +492,10 @@
     .code-block-wrapper pre::before, .code-block-wrapper::after, .copy-code-btn { display: none; }
     .code-block-wrapper .code-block-new { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; }
     .code-block-new span { color: inherit; }
-    .docs-content-new table { overflow-wrap: anywhere; }
-    .endpoint-table td:nth-child(2), .endpoint-table td:nth-child(2) code { width: auto; white-space: normal; overflow-wrap: anywhere; }
+    .docs-content-new td { overflow-wrap: anywhere; }
+    .docs-content-new th { overflow-wrap: normal; }
+    .callout, .faq-item, .table-wrap { break-inside: avoid; }
+    #configuration .table-wrap { break-inside: auto; }
     .docs-content-new td code.method-badge, .path-param { color: #1e3a5f; }
     .table-wrap, .challenge-type-doc, .faq-item, .code-block-new, .callout { background: #ffffff; border-color: #d1d5db; color: #111827; }
 }

@@ -13,14 +13,18 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import logging
+import math
 import os
 import re
 import secrets
+import sys
 import time
+import traceback
 from collections import Counter, deque
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Lock
 from typing import Annotated, Any, Protocol, TypedDict, cast
@@ -28,11 +32,12 @@ from urllib.parse import parse_qs
 
 import jwt
 import structlog
-from fastapi import APIRouter, Body, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Body, FastAPI, HTTPException, Request, Security
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.security import APIKeyHeader
 from fastapi.staticfiles import StaticFiles
 from mettle import (
     BadgeInfo,
@@ -51,12 +56,14 @@ from mettle.legacy_session_store import (
     LegacySessionStateError,
     LegacySessionStore,
 )
+from limits import parse_many as parse_rate_limits
 from mettle.auth import is_configured_api_key
-from mettle.errors import error_code_for_status
+from mettle.errors import error_code_for_status, error_responses
 from mettle.protocol import (
     CREDENTIAL_CLOCK_SKEW_SECONDS,
     CREDENTIAL_SCHEMA_VERSION,
     SUITE_POLICY_VERSION,
+    credential_versions_supported,
 )
 from mettle.proxy_identity import CloudflareClientIPMiddleware
 from pydantic import BaseModel, Field, field_validator
@@ -174,50 +181,102 @@ class DatabaseLayer(Protocol):
     def get_webhooks(
         self, limit: int = 1000, *, raise_on_error: bool = False
     ) -> list[dict[str, Any]]: ...
-    def delete_webhook(self, entity_id: str) -> bool: ...
+    def delete_webhook(
+        self, entity_id: str, *, raise_on_error: bool = False
+    ) -> bool: ...
 
 
-# Database layer (optional)
-db: DatabaseLayer | None = None
-if settings.use_database:
-    try:
-        from urllib.parse import urlparse
+def _locate_exception(
+    _logger: Any, _method: str, event: structlog.typing.EventDict
+) -> structlog.typing.EventDict:
+    """Name an exception and the lines it passed through, but never quote it.
 
-        import database as database_module
+    Its text can hold a connection string or part of a respondent's answer.
+    """
+    exc_info = event.pop("exc_info", None)
+    if exc_info and not isinstance(exc_info, tuple):
+        exc_info = sys.exc_info()
+    if exc_info and exc_info[0] is not None:
+        event["error"] = exc_info[0].__name__
+        cause = exc_info[1].__cause__ or exc_info[1].__context__
+        if cause is not None:
+            event["cause"] = type(cause).__name__
+        event["traceback"] = [
+            f"{Path(frame.filename).name}:{frame.lineno}"
+            for frame in traceback.extract_tb(exc_info[2])
+        ]
+    return event
 
-        database_module.configure_database(settings.database_url)
-        db = cast(DatabaseLayer, database_module)
 
-        # SECURITY: Redact credentials from database URL before logging
-        logger_temp = structlog.get_logger()
-        parsed_url = urlparse(settings.database_url)
-        safe_url = f"{parsed_url.scheme}://{parsed_url.hostname}"
-        if parsed_url.port:
-            safe_url += f":{parsed_url.port}"
-        logger_temp.info("database_enabled", url=safe_url)
-    except ImportError as exc:
-        raise RuntimeError("Configured database module is unavailable") from exc
+def _tidy_server_line(
+    _logger: Any, _method: str, event: structlog.typing.EventDict
+) -> structlog.typing.EventDict:
+    """Cut the query from the server's access lines: it can name an entity or address."""
+    event.pop("color_message", None)  # The same line again, with terminal colours.
+    if event.get("logger") == "uvicorn.access":
+        event["event"] = re.sub(r"\?\S*", "", str(event["event"]), count=1)
+    return event
 
-# Structured logging
+
+# Structured logging. Events from this module and plain records from the others
+# leave through one handler, as one JSON object per line with the request ID.
+_shared_log_fields: list[structlog.typing.Processor] = [
+    structlog.contextvars.merge_contextvars,
+    structlog.stdlib.add_logger_name,
+    structlog.stdlib.add_log_level,
+    structlog.processors.TimeStamper(fmt="iso"),
+]
 structlog.configure(
     processors=[
-        structlog.contextvars.merge_contextvars,
         structlog.stdlib.filter_by_level,
-        structlog.stdlib.add_logger_name,
-        structlog.stdlib.add_log_level,
+        *_shared_log_fields,
         structlog.stdlib.PositionalArgumentsFormatter(),
-        structlog.processors.TimeStamper(fmt="iso"),
-        structlog.processors.StackInfoRenderer(),
-        structlog.processors.format_exc_info,
-        structlog.processors.UnicodeDecoder(),
-        structlog.processors.JSONRenderer(),
+        structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
     ],
     wrapper_class=structlog.stdlib.BoundLogger,
     context_class=dict,
     logger_factory=structlog.stdlib.LoggerFactory(),
     cache_logger_on_first_use=True,
 )
+
+
+def _json_formatter(*foreign: structlog.typing.Processor) -> logging.Formatter:
+    return structlog.stdlib.ProcessorFormatter(
+        foreign_pre_chain=[*_shared_log_fields, *foreign, _tidy_server_line],
+        processors=[
+            structlog.stdlib.ProcessorFormatter.remove_processors_meta,
+            _locate_exception,
+            structlog.processors.JSONRenderer(),
+        ],
+    )
+
+
+_log_handler = logging.StreamHandler()
+_log_handler.setFormatter(_json_formatter(structlog.stdlib.ExtraAdder()))
+logging.basicConfig(handlers=[_log_handler])
+# Uvicorn sets up its own handlers before it imports this module. Left alone, they
+# print an unhandled exception in full.
+for _server_logger in ("uvicorn", "uvicorn.access"):
+    for _server_handler in logging.getLogger(_server_logger).handlers:
+        _server_handler.setFormatter(_json_formatter())
+# The level covers this application's own loggers. Libraries keep the default of
+# warnings only, because some of them, httpx included, log whole request URLs.
+for _own_logger in (__name__, "mettle", "database"):
+    logging.getLogger(_own_logger).setLevel(settings.log_level.strip().upper())
 logger = structlog.get_logger()
+
+# Database layer (optional)
+db: DatabaseLayer | None = None
+if settings.use_database:
+    try:
+        import database as database_module
+
+        database_module.configure_database(settings.database_url)
+        db = cast(DatabaseLayer, database_module)
+
+        logger.info("database_enabled", url=database_module.public_address())
+    except ImportError as exc:
+        raise RuntimeError("Configured database module is unavailable") from exc
 
 # Memory limits for in-memory stores (DoS protection)
 MAX_SESSIONS = 5000
@@ -230,6 +289,9 @@ MAX_WEBHOOKS = 1000
 MAX_AUTH_FAILURES = 10000
 MAX_FINGERPRINT_RESPONSE_CHARS = 4096
 MAX_REQUEST_BODY_BYTES = 1_048_576
+
+# PostgreSQL text cannot hold NUL. Refuse it as bad input, not as an outage.
+_STORABLE_TEXT = r"^[^\x00]*$"
 
 _BIND_ALL_INTERFACES = str(ipaddress.IPv4Address(0))
 _LOOPBACK_IPV4 = str(ipaddress.IPv4Address("127.0.0.1"))
@@ -247,7 +309,7 @@ def add_with_limit(store: dict, key: str, value: Any, max_size: int) -> None:
 
     SECURITY: Prevents unbounded memory growth from DoS attacks.
     """
-    if len(store) >= max_size:
+    if key not in store and len(store) >= max_size:
         # Remove oldest (first) item - Python 3.7+ dicts maintain insertion order
         oldest_key = next(iter(store))
         del store[oldest_key]
@@ -270,10 +332,101 @@ def _credential_is_revoked(jti: str) -> bool:
     )
 
 
+class _IndexedVerificationGraph(dict):
+    """dict[str, list[dict[str, Any]]] with an O(1) secondary IP -> {entity: count} index
+    over each entity's last 10 verification records. Stays synchronized across clear(),
+    del, pop(), __setitem__(), and record_entry()."""
+
+    _WINDOW = 10
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._ip_counts: dict[str, dict[str, int]] = {}
+
+    def _add_ip(self, ip: str | None, entity_id: str) -> None:
+        if not ip:
+            return
+        bucket = self._ip_counts.get(ip)
+        if bucket is None:
+            self._ip_counts[ip] = {entity_id: 1}
+        else:
+            bucket[entity_id] = bucket.get(entity_id, 0) + 1
+
+    def _remove_ip(self, ip: str | None, entity_id: str) -> None:
+        if not ip:
+            return
+        bucket = self._ip_counts.get(ip)
+        if bucket is None:
+            return
+        remaining = bucket.get(entity_id, 0) - 1
+        if remaining > 0:
+            bucket[entity_id] = remaining
+        else:
+            bucket.pop(entity_id, None)
+            if not bucket:
+                self._ip_counts.pop(ip, None)
+
+    def _unindex_entity(self, entity_id: str, records: list[dict[str, Any]]) -> None:
+        for r in records[-self._WINDOW :]:
+            self._remove_ip(r.get("ip_address"), entity_id)
+
+    def _index_entity(self, entity_id: str, records: list[dict[str, Any]]) -> None:
+        for r in records[-self._WINDOW :]:
+            self._add_ip(r.get("ip_address"), entity_id)
+
+    def __setitem__(self, entity_id: str, records: list[dict[str, Any]]) -> None:
+        old = super().get(entity_id)
+        if old is not None:
+            self._unindex_entity(entity_id, old)
+        super().__setitem__(entity_id, records)
+        self._index_entity(entity_id, records)
+
+    def __delitem__(self, entity_id: str) -> None:
+        old = super().__getitem__(entity_id)
+        self._unindex_entity(entity_id, old)
+        super().__delitem__(entity_id)
+
+    def pop(self, entity_id: str, *args: Any) -> Any:
+        old = super().get(entity_id)
+        if old is not None:
+            self._unindex_entity(entity_id, old)
+        return super().pop(entity_id, *args)
+
+    def clear(self) -> None:
+        super().clear()
+        self._ip_counts.clear()
+
+    def record_entry(
+        self, entity_id: str, record: dict[str, Any], max_entities: int
+    ) -> None:
+        records = super().get(entity_id)
+        if records is None:
+            if len(self) >= max_entities:
+                oldest_key = next(iter(self))
+                del self[oldest_key]
+            records = []
+            super().__setitem__(entity_id, records)
+        elif len(records) >= self._WINDOW:
+            evicted = records[-self._WINDOW]
+            self._remove_ip(evicted.get("ip_address"), entity_id)
+        records.append(record)
+        self._add_ip(record.get("ip_address"), entity_id)
+        if len(records) > 100:
+            del records[:-100]
+
+    def entities_for_ip(self, ip_address: str) -> set[str]:
+        bucket = self._ip_counts.get(ip_address)
+        return set(bucket) if bucket else set()
+
+    def unique_ip_count(self) -> int:
+        return len(self._ip_counts)
+
+
 # Collusion detection - track verification patterns
-verification_graph: dict[
-    str, list[dict[str, Any]]
-] = {}  # entity_id -> list of verifications
+verification_graph: _IndexedVerificationGraph = (
+    _IndexedVerificationGraph()
+)  # entity_id -> list of verifications (with O(1) IP index)
+_collusion_lock = Lock()
 verification_timestamps: deque[tuple[str, float]] = deque(
     maxlen=1000
 )  # (entity_id, timestamp) for timing analysis
@@ -298,6 +451,26 @@ if updated == amount then
 end
 return updated
 """
+
+
+def _seconds_until_daily_reset() -> int:
+    """Seconds until daily quotas reset at 00:00 UTC, never less than one."""
+    now = datetime.now(timezone.utc)
+    midnight = (now + timedelta(days=1)).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    return max(1, math.ceil((midnight - now).total_seconds()))
+
+
+def _session_quota_error(detail: str) -> HTTPException:
+    """Map a refused daily session charge to its HTTP error and retry hint."""
+    if "unavailable" in detail.lower():
+        return HTTPException(status_code=503, detail=detail)
+    return HTTPException(
+        status_code=429,
+        detail=detail,
+        headers={"Retry-After": str(_seconds_until_daily_reset())},
+    )
 
 
 async def _reserve_daily_bucket_quota(
@@ -334,7 +507,7 @@ async def _reserve_daily_bucket_quota(
                 detail="Daily session limit check is temporarily unavailable; try again shortly",
             ) from exc
         if int(result) == -1:
-            raise HTTPException(status_code=429, detail=limit_detail)
+            raise _session_quota_error(limit_detail)
         return
 
     memory_key = (
@@ -344,7 +517,7 @@ async def _reserve_daily_bucket_quota(
         prior_date, prior_count = _anonymous_daily_usage.get(memory_key, (today, 0))
         current = prior_count if prior_date == today else 0
         if current + amount > maximum:
-            raise HTTPException(status_code=429, detail=limit_detail)
+            raise _session_quota_error(limit_detail)
         add_with_limit(
             _anonymous_daily_usage,
             memory_key,
@@ -368,7 +541,7 @@ async def _reserve_public_session_quota(request: Request, amount: int = 1) -> No
         if key_data is not None:
             try:
                 allowed, message = await asyncio.to_thread(
-                    RateTier.check_limit, api_key, "session", amount
+                    RateTier.check_limit, api_key, "session", amount, key_data=key_data
                 )
             except RuntimeError as exc:
                 operational_metrics.observe_dependency_error("database")
@@ -377,8 +550,7 @@ async def _reserve_public_session_quota(request: Request, amount: int = 1) -> No
                     detail="API key usage persistence unavailable",
                 ) from exc
             if not allowed:
-                status_code = 503 if "unavailable" in message.lower() else 429
-                raise HTTPException(status_code=status_code, detail=message)
+                raise _session_quota_error(message)
             return
         if is_configured_api_key(api_key):
             pro_maximum = RateTier.TIERS["pro"].get("sessions_per_day", 10000)
@@ -417,26 +589,33 @@ async def _reserve_public_session_quota(request: Request, amount: int = 1) -> No
     )
 
 
+# The limiter counts answers per client address, whatever the caller's plan.
+_ANSWERS_PER_MINUTE = min(
+    round(limit.amount * 60 / limit.get_expiry())
+    for limit in parse_rate_limits(settings.rate_limit_answers)
+)
+
+
 class RateTier:
     """Rate limiting tier definitions."""
 
     TIERS = {
         "free": {
             "sessions_per_day": 100,
-            "answers_per_minute": 60,
+            "answers_per_minute": _ANSWERS_PER_MINUTE,
             "suites": ["basic", "full"],
             "features": ["verification"],
         },
         "pro": {
             "sessions_per_day": 10000,
-            "answers_per_minute": 600,
+            "answers_per_minute": _ANSWERS_PER_MINUTE,
             "suites": ["basic", "full"],
             "features": ["verification", "batch", "webhooks", "fingerprinting"],
         },
         "enterprise": {
             "sessions_per_day": -1,  # Unlimited
-            "answers_per_minute": -1,
-            "suites": ["basic", "full", "custom"],
+            "answers_per_minute": _ANSWERS_PER_MINUTE,
+            "suites": ["basic", "full"],
             "features": ["all"],
         },
     }
@@ -472,19 +651,24 @@ class RateTier:
 
     @staticmethod
     def check_limit(
-        api_key: str | None, limit_type: str, amount: int = 1
+        api_key: str | None,
+        limit_type: str,
+        amount: int = 1,
+        *,
+        key_data: dict[str, Any] | None = None,
     ) -> tuple[bool, str]:
         """Check if request is within rate limits. Returns (allowed, message)."""
         if amount < 1:
             raise ValueError("Rate-limit charge must be at least one")
-        tier = RateTier.get_tier(api_key)
+        if key_data is None and api_key:
+            key_data = RateTier.get_key_data(api_key)
+        tier = key_data.get("tier", "free") if key_data else "free"
         limits = RateTier.get_limits(tier)
 
         if limits.get("sessions_per_day") == -1:
             return True, "Enterprise: unlimited"
 
         # Track usage
-        key_data = RateTier.get_key_data(api_key)
         if api_key and key_data is not None:
             today = datetime.now(timezone.utc).date().isoformat()
             if limit_type == "session":
@@ -579,26 +763,18 @@ class CollusionDetector:
         if not entity_id:
             return
 
+        now_ts = time.time()
         record = {
-            "timestamp": time.time(),
+            "timestamp": now_ts,
             "ip_address": ip_address,
             "passed": passed,
         }
 
-        # In-memory storage with memory limits
-        if entity_id not in verification_graph:
-            # Limit total entities tracked
-            if len(verification_graph) >= MAX_VERIFICATION_GRAPH:
-                oldest_key = next(iter(verification_graph))
-                del verification_graph[oldest_key]
-            verification_graph[entity_id] = []
-        verification_graph[entity_id].append(record)
-        # Keep only last 100 records per entity
-        if len(verification_graph[entity_id]) > 100:
-            verification_graph[entity_id] = verification_graph[entity_id][-100:]
-
-        # Keep last 1000 timestamps for timing analysis (bounded deque)
-        verification_timestamps.append((entity_id, time.time()))
+        # In-memory storage with memory limits & O(1) IP secondary index
+        with _collusion_lock:
+            verification_graph.record_entry(entity_id, record, MAX_VERIFICATION_GRAPH)
+            # Keep last 1000 timestamps for timing analysis (bounded deque)
+            verification_timestamps.append((entity_id, now_ts))
 
         # Persist to database if enabled
         if db:
@@ -619,7 +795,11 @@ class CollusionDetector:
             ips_to_check = [ip_address]
         else:
             seen_ips: set[str] = set()
-            for r in reversed(verification_graph.get(entity_id, [])[-10:]):
+            with _collusion_lock:
+                recent_entity_records = list(
+                    verification_graph.get(entity_id, [])[-10:]
+                )
+            for r in reversed(recent_entity_records):
                 observed_ip = r.get("ip_address")
                 if observed_ip and observed_ip not in seen_ips:
                     seen_ips.add(observed_ip)
@@ -632,13 +812,10 @@ class CollusionDetector:
                             seen_ips.add(observed_ip)
                             ips_to_check.append(observed_ip)
 
-        # Check 1: Same IP verifying multiple entities
+        # Check 1: Same IP verifying multiple entities (O(1) secondary index lookup)
         for check_ip in ips_to_check:
-            ip_entities: set[str] = set()
-            for eid, records in verification_graph.items():
-                for r in records[-10:]:  # Last 10 per entity
-                    if r["ip_address"] == check_ip:
-                        ip_entities.add(eid)
+            with _collusion_lock:
+                ip_entities = verification_graph.entities_for_ip(check_ip)
             if db:
                 ip_entities.update(db.get_ip_entities(check_ip, hours=1))
 
@@ -651,24 +828,25 @@ class CollusionDetector:
 
         # Check 2: Synchronized timing (burst of verifications)
         now = time.time()
-        recent = [
-            t
-            for _, t in verification_timestamps
-            if now - t < CollusionDetector.TIME_WINDOW_SECONDS
-        ]
-        if len(recent) >= CollusionDetector.SYNC_THRESHOLD:
+        with _collusion_lock:
+            recent_count = sum(
+                1
+                for _, t in verification_timestamps
+                if now - t < CollusionDetector.TIME_WINDOW_SECONDS
+            )
+            entity_records = verification_graph.get(entity_id)
+            recent_entity_count = (
+                sum(1 for r in entity_records if now - r["timestamp"] < 3600)
+                if entity_records is not None
+                else 0
+            )
+        if recent_count >= CollusionDetector.SYNC_THRESHOLD:
             warnings.append(
-                f"{len(recent)} verifications in {CollusionDetector.TIME_WINDOW_SECONDS}s window"
+                f"{recent_count} verifications in {CollusionDetector.TIME_WINDOW_SECONDS}s window"
             )
             risk_score += 0.2
 
         # Check 3: Entity verified too frequently
-        recent_entity_count = 0
-        if entity_id in verification_graph:
-            entity_records = verification_graph[entity_id]
-            recent_entity_count = sum(
-                1 for r in entity_records if now - r["timestamp"] < 3600
-            )
         if db and entity_id:
             recent_entity_count = max(
                 recent_entity_count,
@@ -687,17 +865,12 @@ class CollusionDetector:
     @staticmethod
     def get_stats() -> dict[str, Any]:
         """Get collusion detection statistics."""
-        return {
-            "tracked_entities": len(verification_graph),
-            "recent_verifications": len(verification_timestamps),
-            "unique_ips": len(
-                set(
-                    r["ip_address"]
-                    for records in verification_graph.values()
-                    for r in records[-10:]
-                )
-            ),
-        }
+        with _collusion_lock:
+            return {
+                "tracked_entities": len(verification_graph),
+                "recent_verifications": len(verification_timestamps),
+                "unique_ips": verification_graph.unique_ip_count(),
+            }
 
 
 # Track failed admin auth attempts for exponential backoff
@@ -750,7 +923,7 @@ def check_admin_auth_rate_limit(ip_address: str) -> tuple[bool, int]:
         last_failure = failures[-1] if failures else 0
         time_since_last = now - last_failure
         if time_since_last < backoff:
-            return False, int(backoff - time_since_last)
+            return False, max(1, int(backoff - time_since_last))
 
     return True, 0
 
@@ -1148,6 +1321,7 @@ _PUBLIC_REVALIDATE_ROUTES = frozenset(
         "/sitemap.xml",
         "/llms.txt",
         "/indexnow-key.txt",
+        "/favicon.ico",
     }
 )
 _VCP_KEY_DISCOVERY_ROUTES = frozenset(
@@ -1349,11 +1523,7 @@ class CachePolicyMiddleware:
                 headers = MutableHeaders(scope=message)
                 if path.startswith("/static/"):
                     expected_version = _static_asset_versions.get(path)
-                    if (
-                        expected_version
-                        and supplied_version
-                        and hmac.compare_digest(expected_version, supplied_version)
-                    ):
+                    if expected_version and supplied_version == expected_version:
                         headers["Cache-Control"] = "public, max-age=31536000, immutable"
                     else:
                         headers["Cache-Control"] = "public, max-age=0, must-revalidate"
@@ -1368,6 +1538,44 @@ class CachePolicyMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_cache_policy)
+
+
+# === Unexpected Failure Middleware ===
+class UnexpectedErrorMiddleware:
+    """Answer an unhandled exception with the documented JSON error.
+
+    Innermost, so the response still collects security, cache and request-ID
+    headers. The exception is re-raised for logging and metrics.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        response_started = False
+
+        async def tracked_send(message: dict[str, Any]) -> None:
+            nonlocal response_started
+            if message.get("type") == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, tracked_send)
+        except Exception:
+            if not response_started:
+                response = JSONResponse(
+                    {
+                        "detail": "Internal server error",
+                        "code": error_code_for_status(500),
+                    },
+                    status_code=500,
+                )
+                await response(cast(Any, scope), receive, send)
+            raise
 
 
 # === Request ID Middleware ===
@@ -1409,7 +1617,9 @@ class RequestIDMiddleware:
             operational_metrics.observe(status_code, duration_seconds)
             route = scope.get("route")
             route_path = getattr(route, "path", "unmatched")
-            logger.info(
+            # A page view fetches a dozen assets; logged at INFO they would bury the API.
+            asset = status_code < 400 and scope.get("path", "").startswith("/static/")
+            (logger.debug if asset else logger.info)(
                 "http_request_completed",
                 method=scope.get("method", ""),
                 route=route_path,
@@ -1482,9 +1692,13 @@ def _legacy_session_store(request: Request) -> LegacySessionStore | None:
 async def _create_legacy_session_state(
     request: Request,
     session: MettleSession,
-    issued_at: float,
+    issued_at: float | None,
 ) -> None:
-    """Commit a new legacy session to its configured live authority."""
+    """Commit a new legacy session to its configured live authority.
+
+    ``issued_at=None`` leaves the first clock stopped until the owner reads the
+    session, which is also when the first prompt is disclosed.
+    """
     store = _legacy_session_store(request)
     first_challenge = session.challenges[0]
     if store is None:
@@ -1495,7 +1709,7 @@ async def _create_legacy_session_state(
             )
         sessions[session.session_id] = session
         challenges[first_challenge.id] = (first_challenge, issued_at)
-        if not _persist_new_legacy_session(session):
+        if not await asyncio.to_thread(_persist_new_legacy_session, session):
             sessions.pop(session.session_id, None)
             challenges.pop(first_challenge.id, None)
             raise HTTPException(
@@ -1513,7 +1727,7 @@ async def _create_legacy_session_state(
             detail="Session storage is temporarily unavailable; try again shortly",
         ) from exc
 
-    if not _persist_new_legacy_session(session):
+    if not await asyncio.to_thread(_persist_new_legacy_session, session):
         try:
             await store.delete(session.session_id)
         except RedisError as exc:
@@ -1549,12 +1763,39 @@ class _LegacyAnswerTransition:
     challenges_remaining: int
 
 
+def _session_result(session: MettleSession) -> MettleResult:
+    """Compute a completed session's result, dated when the session finished."""
+    result = compute_mettle_result(session.results, session.entity_id)
+    if session.completed_at is not None:
+        result.issued_at = session.completed_at
+    return result
+
+
+def _open_session(session: MettleSession) -> None:
+    """Start an unread session's prompt lifetimes now rather than at creation.
+
+    Every prompt is generated with the session and expires a few minutes later,
+    but a batch session may be opened long after it was created.
+    """
+    if session.opened:
+        return
+    now = datetime.now(timezone.utc)
+    for challenge in session.challenges:
+        challenge.expires_at = now + (challenge.expires_at - challenge.issued_at)
+        challenge.issued_at = now
+    session.opened = True
+
+
 def _apply_legacy_answer(
     session: MettleSession,
     body: "SubmitAnswerRequest",
     issued_at: float | None,
 ) -> _LegacyAnswerTransition:
-    """Apply one already-authorized, serialized legacy answer transition."""
+    """Apply one already-authorized, serialized legacy answer transition.
+
+    Pure apart from ``session``: a completing answer still needs its badge
+    attached by the caller, because that step can touch the database.
+    """
     current_index = len(session.results)
     if (
         current_index >= len(session.challenges)
@@ -1565,6 +1806,7 @@ def _apply_legacy_answer(
             detail="Challenge not found: already answered or no longer current",
         )
 
+    _open_session(session)
     challenge = session.challenges[current_index]
     effective_issued_at = time.time() if issued_at is None else issued_at
     response_time_ms = int((time.time() - effective_issued_at) * 1000)
@@ -1582,8 +1824,8 @@ def _apply_legacy_answer(
         next_challenge = None
         next_issued_at = None
         session.completed = True
-        final_result = compute_mettle_result(session.results, session.entity_id)
-        _attach_stable_session_badge(session, final_result)
+        session.completed_at = datetime.now(timezone.utc)
+        final_result = _session_result(session)
 
     return _LegacyAnswerTransition(
         result=result,
@@ -1597,6 +1839,12 @@ def _apply_legacy_answer(
     )
 
 
+def _stored_utc(value: datetime | str) -> datetime:
+    """Read a stored timestamp, which may have lost its UTC marker."""
+    moment = datetime.fromisoformat(value) if isinstance(value, str) else value
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
 def _restore_persistent_runtime_state() -> None:
     """Recover recent legacy sessions and webhook registrations from PostgreSQL."""
     if not db:
@@ -1608,11 +1856,8 @@ def _restore_persistent_runtime_state() -> None:
         limit=MAX_SESSIONS,
     ):
         try:
-            started_at = stored["created_at"]
-            if isinstance(started_at, str):
-                started_at = datetime.fromisoformat(started_at)
-            if started_at.tzinfo is None:
-                started_at = started_at.replace(tzinfo=timezone.utc)
+            started_at = _stored_utc(stored["created_at"])
+            completed_at = stored.get("completed_at")
             session = MettleSession(
                 session_id=stored["session_id"],
                 entity_id=stored.get("entity_id"),
@@ -1626,6 +1871,7 @@ def _restore_persistent_runtime_state() -> None:
                 ],
                 started_at=started_at,
                 completed=bool(stored.get("completed")),
+                completed_at=_stored_utc(completed_at) if completed_at else None,
                 access_token_hash=stored["access_token_hash"],
                 badge_info=BadgeInfo.model_validate(stored["badge_info"])
                 if stored.get("badge_info")
@@ -1677,21 +1923,17 @@ def _restore_persistent_runtime_state() -> None:
                 ts = dt.timestamp()
             except ValueError:
                 pass
-        if entity_id not in verification_graph:
-            if len(verification_graph) >= MAX_VERIFICATION_GRAPH:
-                oldest_key = next(iter(verification_graph))
-                del verification_graph[oldest_key]
-            verification_graph[entity_id] = []
-        verification_graph[entity_id].append(
-            {
-                "timestamp": ts,
-                "ip_address": ip_addr,
-                "passed": bool(row.get("passed", False)),
-            }
-        )
-        if len(verification_graph[entity_id]) > 100:
-            verification_graph[entity_id] = verification_graph[entity_id][-100:]
-        verification_timestamps.append((entity_id, ts))
+        with _collusion_lock:
+            verification_graph.record_entry(
+                entity_id,
+                {
+                    "timestamp": ts,
+                    "ip_address": ip_addr,
+                    "passed": bool(row.get("passed", False)),
+                },
+                MAX_VERIFICATION_GRAPH,
+            )
+            verification_timestamps.append((entity_id, ts))
         restored_verifications += 1
 
     logger.info(
@@ -1797,9 +2039,12 @@ async def lifespan(app: FastAPI):
                 ),
             )
             private_data_retention_healthy = True
-        except Exception as exc:
+        except Exception:
             private_data_retention_healthy = False
-            raise RuntimeError("Database initialization failed") from exc
+            # The server prints whatever leaves this function in full. Name the
+            # cause here, then raise without it.
+            logger.critical("database_initialization_failed", exc_info=True)
+            raise RuntimeError("Database initialization failed") from None
     app.state.credential_revocation_checker = _credential_is_revoked
     app.state.credential_issuance_guard = _credential_issuance_dependencies_healthy
 
@@ -1837,7 +2082,7 @@ async def lifespan(app: FastAPI):
             app.state.redis = None
             operational_metrics.observe_dependency_error("redis")
             if settings.is_production:
-                raise RuntimeError("Redis initialization failed") from exc
+                raise RuntimeError("Redis initialization failed") from None
     else:
         app.state.redis = None
 
@@ -1881,6 +2126,13 @@ class _MettleFastAPI(FastAPI):
         if isinstance(components, dict):
             schemas = components.get("schemas")
             if isinstance(schemas, dict):
+                http_validation_error = schemas.get("HTTPValidationError")
+                if isinstance(http_validation_error, dict):
+                    http_validation_error.setdefault("properties", {})["code"] = {
+                        "type": "string",
+                        "title": "Code",
+                        "description": "Always `validation_error`",
+                    }
                 validation_error = schemas.get("ValidationError")
                 if isinstance(validation_error, dict):
                     properties = validation_error.get("properties")
@@ -1963,15 +2215,67 @@ trustworthiness. Never use it alone to admit a counterparty or grant privileges.
 # API Router - all API endpoints go under /api
 api_router = APIRouter(prefix="/api")
 
+# Declared for the OpenAPI document only. Each handler still reads and checks
+# its own header, so its errors keep the shared {detail, code} body.
+_SESSION_TOKEN = Security(
+    APIKeyHeader(
+        name="X-Session-Token",
+        scheme_name="SessionToken",
+        description="Bearer token returned when the quick session started",
+        auto_error=False,
+    )
+)
+_API_KEY = Security(
+    APIKeyHeader(
+        name="X-API-Key",
+        scheme_name="ApiKey",
+        description="API key carrying a rate plan",
+        auto_error=False,
+    )
+)
+_ADMIN_KEY = Security(
+    APIKeyHeader(
+        name="X-Admin-Key",
+        scheme_name="AdminKey",
+        description="Operator key",
+        auto_error=False,
+    )
+)
+_ADMIN_ERRORS = {
+    401: "Admin key missing or wrong",
+    429: "Too many failed admin attempts, or the route's rate limit was reached",
+    503: "Admin authorization or its storage is unavailable",
+}
+_SESSION_OWNER_ERRORS = {
+    401: "Session token required",
+    403: "Session token does not match this session",
+    404: "Session not found or expired",
+    409: "Another request for this session is still being processed",
+    503: "Session storage is temporarily unavailable",
+}
+
 # Add rate limit handler
 app.state.limiter = limiter
 app.state.credential_issuance_guard = _credential_issuance_dependencies_healthy
 
 
+def _rate_window_reset_seconds(request: Request) -> int:
+    """Seconds until the exceeded rate-limit window reopens, at least one."""
+    limit, identifiers = request.state.view_rate_limit
+    try:
+        window = request.app.state.limiter.limiter.get_window_stats(limit, *identifiers)
+        remaining = window[0] - time.time()
+    except Exception:
+        # The breach is already established; a full window is a safe answer.
+        logger.warning("rate_limit_window_unavailable")
+        remaining = limit.get_expiry()
+    return max(1, math.ceil(remaining))
+
+
 async def _typed_rate_limit_handler(
     request: Request, exc: RateLimitExceeded
 ) -> JSONResponse:
-    """Preserve SlowAPI's detail and add the shared stable error category."""
+    """Preserve SlowAPI's detail; add the stable category and a retry hint."""
     detail = f"Rate limit exceeded ({exc.detail}); wait before retrying"
     response = JSONResponse(
         status_code=429,
@@ -1980,6 +2284,7 @@ async def _typed_rate_limit_handler(
             "error": detail,
             "code": error_code_for_status(429),
         },
+        headers={"Retry-After": str(_rate_window_reset_seconds(request))},
     )
     return request.app.state.limiter._inject_headers(  # type: ignore[no-any-return]
         response, request.state.view_rate_limit
@@ -2059,7 +2364,8 @@ async def _redis_unavailable_handler(
 
 app.add_exception_handler(RedisError, cast(Any, _redis_unavailable_handler))
 
-# Add middlewares
+# Add middlewares, innermost first
+app.add_middleware(UnexpectedErrorMiddleware)
 app.add_middleware(RequestBodyLimitMiddleware)
 app.add_middleware(RetentionAuthorityMiddleware)
 app.add_middleware(StaticGZipMiddleware)
@@ -2072,7 +2378,7 @@ app.add_middleware(
     allow_credentials=settings.allowed_origins != "*",
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["*"],
-    expose_headers=["X-Request-ID", "X-METTLE-Source-Revision"],
+    expose_headers=["Retry-After", "X-Request-ID", "X-METTLE-Source-Revision"],
 )
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts_list)
 app.add_middleware(CloudflareClientIPMiddleware)
@@ -2090,6 +2396,7 @@ class StartSessionRequest(BaseModel):
     entity_id: str | None = Field(
         default=None,
         max_length=128,
+        pattern=_STORABLE_TEXT,
         description="Optional self-asserted label, copied unverified into the result and any badge",
         json_schema_extra={"example": "my-agent-001"},
     )
@@ -2119,13 +2426,17 @@ class StartSessionResponse(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
-                "session_id": "ses_abc123def456",
+                "session_id": "ses_0123456789abcdef01234567",
+                "session_token": "<keep secret; send as X-Session-Token>",  # nosec B105
                 "difficulty": "basic",
                 "total_challenges": 3,
                 "current_challenge": {
-                    "id": "mtl_xyz789",
+                    "id": "mtl_89abcdef0123456789abcdef",
                     "type": "speed_math",
                     "prompt": "Calculate: 4817 + 290356",
+                    "data": {},
+                    "issued_at": "2026-12-24T12:00:00Z",
+                    "expires_at": "2026-12-24T12:00:02.500000Z",
                     "time_limit_ms": 2500,
                 },
                 "message": "METTLE screening started. 3 challenges to complete.",
@@ -2172,14 +2483,6 @@ class SubmitAnswerResponse(BaseModel):
     )
     session_complete: bool = Field(description="Whether session is complete")
     challenges_remaining: int = Field(description="Number of challenges left")
-
-
-class ErrorResponse(BaseModel):
-    """Standard error response format."""
-
-    error: str = Field(description="Error type")
-    detail: str = Field(description="Human-readable error message")
-    code: str = Field(description="Machine-readable error code")
 
 
 def _attach_stable_session_badge(
@@ -2299,6 +2602,7 @@ def _arm_recovered_challenge(session: MettleSession) -> None:
     current_index = len(session.results)
     if session.completed or current_index >= len(session.challenges):
         return
+    _open_session(session)
     challenge_id = session.challenges[current_index].id
     challenge_data = challenges.get(challenge_id)
     if challenge_data is not None and challenge_data[1] is None:
@@ -2437,12 +2741,18 @@ async def metrics(request: Request) -> Response:
     response_model=StartSessionResponse,
     tags=["Session"],
     summary="Start Screening Session",
-    description="Begin a new METTLE quick screening session. Returns the first challenge.",
+    description="Begin a new METTLE quick screening session. Returns the first challenge, whose clock starts now. No API key is needed; sending one charges the session to that key's daily allowance.",
     responses={
         200: {"description": "Session started successfully"},
-        422: {"description": "Invalid request parameters"},
-        429: {"description": "Rate limit exceeded"},
+        **error_responses(
+            {
+                401: "The supplied API key is not valid",
+                429: "Per-minute or daily session limit reached",
+                503: "Session storage or API key verification is temporarily unavailable",
+            }
+        ),
     },
+    openapi_extra={"security": [{}, {"ApiKey": []}]},
 )
 @limiter.limit(settings.rate_limit_sessions)
 async def start_session(
@@ -2473,10 +2783,11 @@ async def start_session(
     session_id = f"ses_{secrets.token_hex(12)}"
     session_token = secrets.token_urlsafe(32)
 
-    # Check for collusion patterns
+    # Check for collusion patterns off the event loop so sync DB queries never
+    # stall concurrent challenge timers.
     ip_address = get_remote_address(request)
-    collusion_check = CollusionDetector.check_collusion(
-        body.entity_id or "", ip_address
+    collusion_check = await asyncio.to_thread(
+        CollusionDetector.check_collusion, body.entity_id or "", ip_address
     )
 
     # Log if collusion detected (but don't block - allow verification to proceed)
@@ -2508,7 +2819,6 @@ async def start_session(
     logger.info(
         "session_started",
         session_id=session_id,
-        entity_id=body.entity_id,
         difficulty=body.difficulty.value,
         challenges_count=len(challenge_list),
     )
@@ -2526,7 +2836,9 @@ async def start_session(
 class BatchStartRequest(BaseModel):
     """Request to start multiple screening sessions."""
 
-    entity_ids: list[Annotated[str, Field(min_length=1, max_length=128)]] = Field(
+    entity_ids: list[
+        Annotated[str, Field(min_length=1, max_length=128, pattern=_STORABLE_TEXT)]
+    ] = Field(
         ...,
         min_length=1,
         max_length=50,
@@ -2551,10 +2863,30 @@ class BatchStartRequest(BaseModel):
         return cleaned
 
 
+class BatchSession(BaseModel):
+    """One entry of a batch start: a session, or the reason there is none."""
+
+    entity_id: str = Field(description="The label this entry was requested for")
+    session_id: str | None = None
+    session_token: str | None = Field(
+        default=None,
+        description="Bearer token for this session, sent as X-Session-Token",
+    )
+    challenge_id: str | None = Field(
+        default=None, description="ID of the first challenge, not yet issued"
+    )
+    total_challenges: int | None = None
+    error: str | None = Field(
+        default=None, description="Present only when the session could not be started"
+    )
+
+
 class BatchStartResponse(BaseModel):
     """Response with multiple session starts."""
 
-    sessions: list[dict[str, Any]] = Field(description="List of started sessions")
+    sessions: list[BatchSession] = Field(
+        description="One entry per entity label, in request order"
+    )
     total: int = Field(description="Total sessions started")
     failed: int = Field(description="Number of failed starts")
 
@@ -2564,19 +2896,28 @@ class BatchStartResponse(BaseModel):
     response_model=BatchStartResponse,
     tags=["Session"],
     summary="Batch Start Sessions",
-    description="Start multiple screening sessions at once (Pro or Enterprise plan).",
+    response_model_exclude_none=True,
+    dependencies=[_API_KEY],
+    description="Create up to 50 screening sessions at once (Pro or Enterprise plan). No clock is running yet: `GET /api/session/{session_id}` with that session's token returns its first challenge and starts the clock.",
     responses={
-        200: {"description": "Sessions started"},
-        401: {"description": "Unauthorized: requires an API key"},
-        403: {
-            "description": "Forbidden: batch sessions require a Pro or Enterprise plan API key"
-        },
-        429: {"description": "Rate limit exceeded"},
+        200: {"description": "Sessions created"},
+        **error_responses(
+            {
+                401: "API key missing or invalid",
+                403: "Batch sessions require a Pro or Enterprise plan API key",
+                429: "Per-minute or daily session limit reached",
+                503: "Session storage or API key verification is temporarily unavailable",
+            }
+        ),
     },
 )
 @limiter.limit("5/minute")
 async def batch_start_sessions(request: Request, body: BatchStartRequest):
-    """Start multiple screening sessions in batch.
+    """Create multiple screening sessions in one request.
+
+    Every clock starts when that session is first read, together with the
+    disclosure of its first prompt. Starting them here would charge each
+    respondent for the time spent creating the others.
 
     SECURITY: Batch start lets a single request spin up many sessions, so it is
     gated behind an API key whose tier includes the ``batch`` feature. Anonymous
@@ -2609,7 +2950,11 @@ async def batch_start_sessions(request: Request, body: BatchStartRequest):
     # Enforce per-key daily session limits
     try:
         allowed, message = await asyncio.to_thread(
-            RateTier.check_limit, api_key, "session", len(body.entity_ids)
+            RateTier.check_limit,
+            api_key,
+            "session",
+            len(body.entity_ids),
+            key_data=key_data,
         )
     except RuntimeError as exc:
         operational_metrics.observe_dependency_error("database")
@@ -2618,10 +2963,7 @@ async def batch_start_sessions(request: Request, body: BatchStartRequest):
             detail="API key usage persistence unavailable",
         ) from exc
     if not allowed:
-        raise HTTPException(
-            status_code=503 if "unavailable" in message.lower() else 429,
-            detail=message,
-        )
+        raise _session_quota_error(message)
 
     results = []
     failed = 0
@@ -2637,19 +2979,19 @@ async def batch_start_sessions(request: Request, body: BatchStartRequest):
                 entity_id=entity_id,
                 difficulty=body.difficulty,
                 challenges=challenge_list,
+                opened=False,
                 access_token_hash=hashlib.sha256(session_token.encode()).hexdigest(),
             )
-            first_challenge = challenge_list[0]
-            await _create_legacy_session_state(request, session, time.time())
+            await _create_legacy_session_state(request, session, None)
 
             results.append(
-                {
-                    "entity_id": entity_id,
-                    "session_id": session_id,
-                    "session_token": session_token,
-                    "challenge_id": first_challenge.id,
-                    "total_challenges": len(challenge_list),
-                }
+                BatchSession(
+                    entity_id=entity_id,
+                    session_id=session_id,
+                    session_token=session_token,
+                    challenge_id=challenge_list[0].id,
+                    total_challenges=len(challenge_list),
+                )
             )
         except Exception as exc:
             logger.warning(
@@ -2659,10 +3001,7 @@ async def batch_start_sessions(request: Request, body: BatchStartRequest):
             )
             failed += 1
             results.append(
-                {
-                    "entity_id": entity_id,
-                    "error": "Session could not be started",
-                }
+                BatchSession(entity_id=entity_id, error="Session could not be started")
             )
 
     logger.info(
@@ -2685,20 +3024,17 @@ async def batch_start_sessions(request: Request, body: BatchStartRequest):
     tags=["Session"],
     summary="Submit Answer",
     description="Submit an answer to the current challenge.",
+    dependencies=[_SESSION_TOKEN],
     responses={
         200: {"description": "Answer processed"},
-        401: {"description": "Session token required"},
-        403: {"description": "Session token does not match this session"},
-        404: {
-            "description": "Session not found, expired, or already completed; "
-            "or challenge not found: already answered or no longer current"
-        },
-        409: {
-            "description": "Another request for this session is still being processed"
-        },
-        503: {"description": "Session storage is temporarily unavailable"},
-        422: {"description": "Invalid request parameters"},
-        429: {"description": "Rate limit exceeded"},
+        **error_responses(
+            _SESSION_OWNER_ERRORS
+            | {
+                404: "Session not found, expired, or already completed; "
+                "or challenge not found: already answered or no longer current",
+                429: "Per-minute answer limit reached",
+            }
+        ),
     },
 )
 @limiter.limit(settings.rate_limit_answers)
@@ -2729,10 +3065,16 @@ async def submit_answer(request: Request, body: SubmitAnswerRequest):
                     body,
                     record.issued_at,
                 )
+                if transition.final_result is not None:
+                    await asyncio.to_thread(
+                        _attach_stable_session_badge, session, transition.final_result
+                    )
                 credential_added = (
                     session.badge_info is not transition.previous_badge_info
                 )
-                if credential_added and not _persist_legacy_progress(session):
+                if credential_added and not await asyncio.to_thread(
+                    _persist_legacy_progress, session
+                ):
                     _log_legacy_persistence_failure(session.session_id)
                     raise HTTPException(
                         status_code=503,
@@ -2744,7 +3086,9 @@ async def submit_answer(request: Request, body: SubmitAnswerRequest):
                         issued_at=transition.next_issued_at,
                     )
                 )
-                if not credential_added and not _persist_legacy_progress(session):
+                if not credential_added and not await asyncio.to_thread(
+                    _persist_legacy_progress, session
+                ):
                     await store.save(previous_record)
                     _log_legacy_persistence_failure(session.session_id)
                     raise HTTPException(
@@ -2808,15 +3152,22 @@ async def submit_answer(request: Request, body: SubmitAnswerRequest):
 
         challenge, issued_at = challenge_data
         transition = _apply_legacy_answer(session, body, issued_at)
+        if transition.final_result is not None:
+            # No await here: without Redis there is no lock, and a concurrent
+            # read must never see a completed session that is still unbadged.
+            _attach_stable_session_badge(session, transition.final_result)
         if transition.next_challenge is not None:
             challenges[transition.next_challenge.id] = (
                 transition.next_challenge,
                 transition.next_issued_at,
             )
 
+        # Nor here: another answer accepted during this write would be the one
+        # that the rollback below removed.
         if not _persist_legacy_progress(session):
             session.results.pop()
             session.completed = False
+            session.completed_at = None
             session.badge_info = transition.previous_badge_info
             if transition.next_challenge is not None:
                 challenges.pop(transition.next_challenge.id, None)
@@ -2838,7 +3189,8 @@ async def submit_answer(request: Request, body: SubmitAnswerRequest):
     if transition.final_result is not None:
         # Record for collusion detection only after durable session state exists.
         ip_address = get_remote_address(request)
-        CollusionDetector.record_verification(
+        await asyncio.to_thread(
+            CollusionDetector.record_verification,
             entity_id=session.entity_id,
             ip_address=ip_address,
             passed=transition.final_result.verified,
@@ -2847,7 +3199,6 @@ async def submit_answer(request: Request, body: SubmitAnswerRequest):
         logger.info(
             "session_completed",
             session_id=body.session_id,
-            entity_id=session.entity_id,
             verified=transition.final_result.verified,
             pass_rate=transition.final_result.pass_rate,
         )
@@ -2869,10 +3220,11 @@ async def submit_answer(request: Request, body: SubmitAnswerRequest):
     "/session/{session_id}",
     tags=["Session"],
     summary="Get Session Status",
-    description="Get the current status of a quick screening session.",
+    description="Get the current status of a quick screening session. While it is in progress, `current_challenge` repeats the outstanding prompt without resetting its clock, so a respondent whose last response was lost can carry on. For a session created in a batch, the first read issues the first challenge and starts its clock.",
+    dependencies=[_SESSION_TOKEN],
     responses={
         200: {"description": "Session status returned"},
-        404: {"description": "Session not found or expired"},
+        **error_responses(_SESSION_OWNER_ERRORS),
     },
 )
 async def get_session(request: Request, session_id: str):
@@ -2892,18 +3244,23 @@ async def get_session(request: Request, session_id: str):
                 issued_at = record.issued_at
                 changed = False
                 if not session.completed and issued_at is None:
+                    _open_session(session)
                     issued_at = time.time()
                     changed = True
                 result = None
                 previous_badge_info = session.badge_info
                 if session.completed:
-                    result = compute_mettle_result(session.results, session.entity_id)
-                    _attach_stable_session_badge(session, result)
+                    result = _session_result(session)
+                    await asyncio.to_thread(
+                        _attach_stable_session_badge, session, result
+                    )
                     changed = session.badge_info is not previous_badge_info
                 if changed:
                     if (
                         session.badge_info is not previous_badge_info
-                        and not _persist_legacy_progress(session)
+                        and not await asyncio.to_thread(
+                            _persist_legacy_progress, session
+                        )
                     ):
                         _log_legacy_persistence_failure(session_id)
                         raise HTTPException(
@@ -2935,7 +3292,7 @@ async def get_session(request: Request, session_id: str):
 
     if session.completed:
         if result is None:
-            result = compute_mettle_result(session.results, session.entity_id)
+            result = _session_result(session)
             previous_badge_info = session.badge_info
             _attach_stable_session_badge(session, result)
             if (
@@ -2959,6 +3316,7 @@ async def get_session(request: Request, session_id: str):
             "completed_challenges": len(session.results),
             "total_challenges": len(session.challenges),
             "results_so_far": session.results,
+            "current_challenge": session.challenges[len(session.results)].sanitized(),
         }
 
 
@@ -2968,10 +3326,10 @@ async def get_session(request: Request, session_id: str):
     tags=["Session"],
     summary="Get Final Result",
     description="Get the final screening result for a completed quick session.",
+    dependencies=[_SESSION_TOKEN],
     responses={
         200: {"description": "Final result returned"},
-        400: {"description": "Session not yet completed"},
-        404: {"description": "Session not found or expired"},
+        **error_responses({400: "Session not yet completed"} | _SESSION_OWNER_ERRORS),
     },
 )
 async def get_result(request: Request, session_id: str):
@@ -2993,11 +3351,11 @@ async def get_result(request: Request, session_id: str):
                         status_code=400,
                         detail="Session not yet completed; answer the remaining challenges first",
                     )
-                result = compute_mettle_result(session.results, session.entity_id)
+                result = _session_result(session)
                 previous_badge_info = session.badge_info
-                _attach_stable_session_badge(session, result)
+                await asyncio.to_thread(_attach_stable_session_badge, session, result)
                 if session.badge_info is not previous_badge_info:
-                    if not _persist_legacy_progress(session):
+                    if not await asyncio.to_thread(_persist_legacy_progress, session):
                         _log_legacy_persistence_failure(session_id)
                         raise HTTPException(
                             status_code=503,
@@ -3031,7 +3389,7 @@ async def get_result(request: Request, session_id: str):
                 status_code=400,
                 detail="Session not yet completed; answer the remaining challenges first",
             )
-        result = compute_mettle_result(session.results, session.entity_id)
+        result = _session_result(session)
         previous_badge_info = session.badge_info
         _attach_stable_session_badge(session, result)
         if (
@@ -3136,6 +3494,13 @@ def _verify_badge_token(token: str) -> BadgeVerifyResponse:
                     revoked=True,
                 )
 
+        # A badge from an earlier policy, or from none, says nothing about this one.
+        if not credential_versions_supported(payload):
+            return BadgeVerifyResponse(
+                valid=False,
+                error="Badge was issued under an unsupported schema or suite policy",
+            )
+
         # Extract expiry info
         exp = payload.get("exp")
         expires_at = None
@@ -3165,7 +3530,15 @@ def _verify_badge_token(token: str) -> BadgeVerifyResponse:
         "not show that the presenter took the session. Never use it alone to "
         "admit a counterparty or grant privileges."
     ),
-    responses={200: {"description": "Badge verification result"}},
+    responses={
+        200: {"description": "Badge verification result"},
+        **error_responses(
+            {
+                429: "Per-minute verification limit reached",
+                503: "Paused while deletion of expired data cannot be confirmed",
+            }
+        ),
+    },
 )
 @limiter.limit("100/minute")
 async def verify_badge(request: Request, body: BadgeVerifyRequest):
@@ -3179,7 +3552,9 @@ async def verify_badge(request: Request, body: BadgeVerifyRequest):
 class RevokeBadgeRequest(BaseModel):
     """Request to revoke a legacy badge or Presence credential."""
 
-    token: str | None = Field(None, description="The legacy badge token to revoke")
+    token: str | None = Field(
+        None, max_length=8192, description="The legacy badge token to revoke"
+    )
     jti: str | None = Field(
         None,
         pattern=r"^[0-9a-f]{32}$",
@@ -3187,15 +3562,32 @@ class RevokeBadgeRequest(BaseModel):
     )
     entity_id: str | None = Field(
         None,
-        max_length=256,
+        max_length=128,
+        pattern=_STORABLE_TEXT,
         description="Optional entity claim recorded with a JTI revocation",
     )
     reason: str = Field(
-        ..., min_length=10, max_length=500, description="Reason for revocation"
+        ...,
+        min_length=10,
+        max_length=500,
+        pattern=_STORABLE_TEXT,
+        description="Reason for revocation",
     )
     evidence: dict[str, Any] | None = Field(
         None, description="Optional evidence supporting revocation"
     )
+
+    @field_validator("evidence")
+    @classmethod
+    def evidence_can_be_sent_again(
+        cls, value: dict[str, Any] | None
+    ) -> dict[str, Any] | None:
+        """Refuse NaN, infinity and broken text, which the audit list could not return."""
+        try:
+            json.dumps(value, allow_nan=False, ensure_ascii=False).encode()
+        except ValueError:
+            raise ValueError("evidence must be standard JSON") from None
+        return value
 
 
 class RevokeBadgeResponse(BaseModel):
@@ -3212,10 +3604,15 @@ class RevokeBadgeResponse(BaseModel):
     tags=["Badge"],
     summary="Revoke Badge",
     description="Revoke a quick-API badge by token, or a VCP credential by JTI (admin key required). Revoked items fail verification.",
+    dependencies=[_ADMIN_KEY],
     responses={
-        200: {"description": "Badge revoked successfully"},
-        400: {"description": "Invalid token or already revoked"},
-        401: {"description": "Unauthorized: requires an admin key"},
+        200: {
+            "description": "Badge revoked, or already revoked earlier (`revoked: false`)"
+        },
+        **error_responses(
+            {400: "Invalid token, or not exactly one of `token` and `jti`"}
+            | _ADMIN_ERRORS
+        ),
     },
 )
 @limiter.limit("10/minute")
@@ -3289,6 +3686,20 @@ async def revoke_badge(request: Request, body: RevokeBadgeRequest):
         body.reason,
         body.evidence,
     ):
+        # Two requests can both pass the check above. The one that loses the
+        # insert still finds the credential revoked, which is what it asked for.
+        try:
+            stored = await asyncio.to_thread(
+                db.is_badge_revoked, jti, raise_on_error=True
+            )
+        except RuntimeError:
+            stored = False
+        if stored:
+            return RevokeBadgeResponse(
+                revoked=False,
+                jti=jti,
+                message="Badge already revoked",
+            )
         raise HTTPException(
             status_code=503, detail="Failed to persist badge revocation"
         )
@@ -3334,6 +3745,8 @@ async def revoke_badge(request: Request, body: RevokeBadgeRequest):
     tags=["Badge"],
     summary="List Revocations",
     description="List all badge revocations (audit trail). Requires admin key.",
+    dependencies=[_ADMIN_KEY],
+    responses=error_responses(_ADMIN_ERRORS),
 )
 async def list_revocations(request: Request):
     """Get the audit trail of badge revocations. Requires admin authorization."""
@@ -3453,6 +3866,8 @@ class ModelFingerprinter:
     tags=["Status"],
     summary="Collusion Detection Stats",
     description="Get collusion detection statistics and patterns. Requires admin key.",
+    dependencies=[_ADMIN_KEY],
+    responses=error_responses(_ADMIN_ERRORS),
 )
 async def get_collusion_stats(request: Request):
     """Get collusion detection statistics. Requires admin authorization.
@@ -3476,10 +3891,10 @@ async def get_collusion_stats(request: Request):
     tags=["Status"],
     summary="Check Entity Collusion",
     description="Check collusion indicators for a specific entity. Requires admin key.",
+    dependencies=[_ADMIN_KEY],
     responses={
         200: {"description": "Collusion indicators for the entity"},
-        401: {"description": "Unauthorized: requires an admin key"},
-        429: {"description": "Too many failed auth attempts"},
+        **error_responses(_ADMIN_ERRORS),
     },
 )
 async def check_entity_collusion(
@@ -3517,6 +3932,14 @@ class FingerprintRequest(BaseModel):
     tags=["Status"],
     summary="Stock-Phrase Heuristic (Experimental)",
     description="Scores up to 20 responses against a few stock phrases and a length band loosely associated with four model families. It cannot identify a model or vendor, or establish what kind of system wrote the text, and it names a best match even when no stock phrase matched.",
+    dependencies=[_API_KEY],
+    responses=error_responses(
+        {
+            401: "API key missing or invalid",
+            403: "The heuristic requires a Pro or Enterprise plan API key",
+            503: "API key verification is temporarily unavailable",
+        }
+    ),
 )
 async def fingerprint_model(body: FingerprintRequest, request: Request):
     """Analyze responses for callers whose tier includes fingerprinting."""
@@ -3545,6 +3968,9 @@ async def fingerprint_model(body: FingerprintRequest, request: Request):
 
 # Registered webhooks: entity_id -> webhook config
 webhooks: dict[str, dict[str, Any]] = {}
+# Each change touches the database and then this copy, from a worker thread, so
+# two changes must not interleave.
+_webhook_changes = Lock()
 
 
 class WebhookManager:
@@ -3724,35 +4150,40 @@ class WebhookManager:
             "secret": secret,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
-        add_with_limit(webhooks, entity_id, config, MAX_WEBHOOKS)
-        # Persist to database if enabled
-        if db and not db.save_webhook(entity_id, url, events_list, secret):
+        # Durable storage first: a failed write must leave an existing
+        # registration in place, here as in the database.
+        with _webhook_changes:
+            if db and not db.save_webhook(entity_id, url, events_list, secret):
+                raise RuntimeError("Webhook persistence unavailable")
             webhooks.pop(entity_id, None)
-            raise RuntimeError("Webhook persistence unavailable")
+            add_with_limit(webhooks, entity_id, config, MAX_WEBHOOKS)
         return config
 
     @staticmethod
     def unregister(entity_id: str) -> bool:
-        """Unregister a webhook."""
-        if entity_id in webhooks:
-            del webhooks[entity_id]
-            # Remove from database if enabled
-            if db:
-                db.delete_webhook(entity_id)
-            return True
-        # Try database even if not in memory
-        if db and db.delete_webhook(entity_id):
-            return True
-        return False
+        """Unregister a webhook. Raises RuntimeError if storage is unavailable."""
+        # Remove durable authority first, or a restart would revive a webhook
+        # the caller was told is gone.
+        with _webhook_changes:
+            stored = bool(db and db.delete_webhook(entity_id, raise_on_error=True))
+            return webhooks.pop(entity_id, None) is not None or stored
 
 
 class WebhookRegisterRequest(BaseModel):
     """Request to register a webhook."""
 
     entity_id: str = Field(
-        ..., description="Entity ID to register webhook for", max_length=128
+        ...,
+        description="Entity ID to register webhook for",
+        max_length=128,
+        pattern=_STORABLE_TEXT,
     )
-    url: str = Field(..., description="Webhook URL to POST events to", max_length=2048)
+    url: str = Field(
+        ...,
+        description="Webhook URL to POST events to",
+        max_length=512,
+        pattern=_STORABLE_TEXT,
+    )
     events: list[str] | None = Field(
         None,
         min_length=1,
@@ -3837,12 +4268,18 @@ class WebhookRegisterRequest(BaseModel):
     "/webhooks/register",
     tags=["Status"],
     summary="Register Webhook",
-    description="Register a webhook URL for session and badge events. Requires an API key that owns the entity.",
+    description="Store a webhook URL for an entity's session and badge events. Requires an API key that owns the entity. This version delivers no events yet: a quick session's entity label is self-asserted, so it cannot prove which registration it belongs to.",
+    dependencies=[_API_KEY],
     responses={
         200: {"description": "Webhook registered"},
-        400: {"description": "Invalid events"},
-        401: {"description": "Unauthorized: requires an API key"},
-        403: {"description": "Forbidden: the API key does not own this entity"},
+        **error_responses(
+            {
+                400: "Unknown event name",
+                401: "API key missing or invalid",
+                403: "The API key does not own this entity, or its plan lacks webhooks",
+                503: "Webhook or API key storage is temporarily unavailable",
+            }
+        ),
     },
 )
 async def register_webhook(body: WebhookRegisterRequest, request: Request):
@@ -3925,11 +4362,10 @@ async def register_webhook(body: WebhookRegisterRequest, request: Request):
     tags=["Status"],
     summary="Unregister Webhook",
     description="Remove a webhook registration. Requires admin key.",
+    dependencies=[_ADMIN_KEY],
     responses={
         200: {"description": "Webhook unregistered"},
-        401: {"description": "Unauthorized: requires an admin key"},
-        404: {"description": "Webhook not found"},
-        429: {"description": "Too many failed auth attempts"},
+        **error_responses({404: "Webhook not found"} | _ADMIN_ERRORS),
     },
 )
 async def unregister_webhook(entity_id: str, request: Request):
@@ -3940,7 +4376,13 @@ async def unregister_webhook(entity_id: str, request: Request):
     """
     ip_address = await _require_admin(request)
 
-    if WebhookManager.unregister(entity_id):
+    try:
+        removed = await asyncio.to_thread(WebhookManager.unregister, entity_id)
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=503, detail="Webhook persistence is temporarily unavailable"
+        ) from exc
+    if removed:
         # SECURITY: Audit all webhook deletions
         logger.info(
             "webhook_unregistered",
@@ -3972,7 +4414,12 @@ class RegisterKeyRequest(BaseModel):
         ...,
         description="Rate-limit plan: free, pro, or enterprise (not a METTLE credential tier)",
     )
-    entity_id: str | None = Field(None, description="Associated entity ID")
+    entity_id: str | None = Field(
+        None,
+        max_length=128,
+        pattern=_STORABLE_TEXT,
+        description="Associated entity ID",
+    )
 
 
 class RevokeKeyRequest(BaseModel):
@@ -3987,6 +4434,8 @@ class RevokeKeyRequest(BaseModel):
     tags=["Status"],
     summary="Register API Key",
     description="Register a new API key with a rate-limit plan (admin only).",
+    dependencies=[_ADMIN_KEY],
+    responses=error_responses({400: "Unknown rate plan"} | _ADMIN_ERRORS),
 )
 async def register_api_key(
     request: Request,
@@ -3999,7 +4448,9 @@ async def register_api_key(
     new_key = f"mtl_{secrets.token_hex(16)}"
 
     try:
-        key_data = RateTier.register_key(new_key, body.tier, body.entity_id)
+        key_data = await asyncio.to_thread(
+            RateTier.register_key, new_key, body.tier, body.entity_id
+        )
         logger.info("api_key_registered", tier=body.tier, entity_id=body.entity_id)
         return {
             "api_key": new_key,
@@ -4018,11 +4469,10 @@ async def register_api_key(
     tags=["Status"],
     summary="Revoke API Key",
     description="Revoke an API key immediately (admin only).",
+    dependencies=[_ADMIN_KEY],
     responses={
         200: {"description": "API key revoked"},
-        401: {"description": "Unauthorized"},
-        404: {"description": "API key not found"},
-        503: {"description": "Key persistence unavailable"},
+        **error_responses({404: "API key not found"} | _ADMIN_ERRORS),
     },
 )
 @limiter.limit("10/minute")
@@ -4031,7 +4481,7 @@ async def revoke_api_key(request: Request, body: RevokeKeyRequest):
     await _require_admin(request, unauthorized_detail="Admin key required")
 
     try:
-        key_data = RateTier.revoke_key(body.api_key)
+        key_data = await asyncio.to_thread(RateTier.revoke_key, body.api_key)
     except RuntimeError as exc:
         raise HTTPException(
             status_code=503, detail="API key persistence unavailable"
@@ -4056,7 +4506,7 @@ async def revoke_api_key(request: Request, body: RevokeKeyRequest):
     "/keys/tiers",
     tags=["Status"],
     summary="List Rate Plans",
-    description="Get the available rate-limit plans and their limits.",
+    description="Get the available rate-limit plans and their limits. `sessions_per_day` is counted per API key, or per client address without one; `-1` means unlimited. `answers_per_minute` is counted per client address and is the same on every plan.",
 )
 async def list_tiers():
     """List available rate limiting tiers."""
@@ -4228,7 +4678,25 @@ async def robots(request: Request):
     )
 
 
+# Browsers, feed readers and link previews ask for this path without reading a page.
+@app.get("/favicon.ico", include_in_schema=False)
+@app.head("/favicon.ico", include_in_schema=False)
+async def favicon(request: Request):
+    """Serve the site icon at the path clients try by default."""
+    icon_path = _static_dir / "favicon.ico"
+    if icon_path.is_file():
+        return _conditional_file_response(request, icon_path)
+    raise HTTPException(status_code=404, detail="Not found")
+
+
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host=_BIND_ALL_INTERFACES, port=8000)
+    # Uvicorn's own logging set-up would replace the handlers configured above.
+    uvicorn.run(
+        app,
+        host=_BIND_ALL_INTERFACES,
+        port=8000,
+        log_config=None,
+        log_level="info",
+    )

@@ -119,6 +119,14 @@ CONTROL_OUTPUT_SCHEMA: dict[str, Any] = {
 }
 
 
+class MissingApiKeyError(RuntimeError):
+    """This MCP server holds no API key for an operation that needs one."""
+
+
+class UpstreamResponseError(RuntimeError):
+    """The session authority answered, but not with a usable response."""
+
+
 class ToolResponse(list[TextContent]):
     """Compatibility text plus MCP 2 structured content and error state."""
 
@@ -217,6 +225,11 @@ _HTTP_ERRORS: dict[int, tuple[str, str, str]] = {
         "The resource state conflicts with this operation.",
         "refresh_then_retry",
     ),
+    413: (
+        "request_too_large",
+        "The submission is larger than the session authority accepts. Send a smaller one.",
+        "refresh_then_retry",
+    ),
     422: (
         "invalid_request",
         "The request does not match the operation schema.",
@@ -255,6 +268,16 @@ _RESOURCE_CREATION_OPERATIONS = {
     "mettle_start_session",
     "mettle_start_v2_session",
 }
+# A 404 from these can mean "already answered", "already finished" or "round not
+# submitted yet" while the session itself is live. Inspecting it settles which:
+# if the session really is gone, that read returns its own 404.
+_LIVE_SESSION_MAY_RETURN_404 = {
+    "mettle_answer_challenge",
+    "mettle_cancel_session",
+    "mettle_get_round_feedback",
+}
+# The request never left this process, so repeating it cannot apply it twice.
+_NEVER_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
 
 def _ambiguous_mutation_retry(operation: str, retry: str) -> str:
@@ -298,9 +321,20 @@ def _recovery_actions(
     *,
     session_id: str | None = None,
     profile: str | None = None,
+    unsigned_result: bool = False,
 ) -> list[dict[str, Any]]:
     """Derive bounded, non-reflective structured recovery affordances for an error."""
     resolved_profile = _infer_profile(operation, profile)
+    if unsigned_result and session_id:
+        return [
+            action(
+                "mettle_get_v2_result",
+                "Read the result without a signed credential",
+                mutation=False,
+                idempotent=True,
+                arguments={"session_id": session_id, "include_vcp": False},
+            )
+        ]
     if retry == "start_new_resource":
         if resolved_profile == "quick":
             return [
@@ -339,8 +373,13 @@ def failure(
     *,
     session_id: str | None = None,
     profile: str | None = None,
+    signed_result: bool = False,
 ) -> ToolResponse:
-    """Map an exception to a fixed, non-reflective MCP control error."""
+    """Map an exception to a fixed, non-reflective MCP control error.
+
+    ``signed_result`` says the call asked for a signed credential, so a missing
+    dependency may be the signer alone and the unsigned result still readable.
+    """
     http_status: int | None = None
     retry_after_ms: int | None = None
     outcome = "failed"
@@ -355,7 +394,10 @@ def failure(
             ),
         )
         outcome = "rejected" if 400 <= http_status < 500 else "failed"
-        if http_status >= 500:
+        if http_status == 404 and session_id:
+            if operation in _LIVE_SESSION_MAY_RETURN_404:
+                retry = "refresh_then_retry"
+        elif http_status >= 500:
             retry = _ambiguous_mutation_retry(operation, retry)
         raw_retry = exc.response.headers.get("Retry-After")
         if retry == "retry_after" and raw_retry and raw_retry.isdigit():
@@ -370,9 +412,30 @@ def failure(
             message = "The request or local session handle is invalid."
             retry = "refresh_then_retry"
         outcome = "rejected"
+    elif isinstance(exc, MissingApiKeyError):
+        code = "authentication_required"
+        message = (
+            "This operation needs an API key. Set METTLE_API_KEY for this MCP server."
+        )
+        retry = "operator_action_required"
+        outcome = "rejected"
+    elif isinstance(exc, _NEVER_SENT):
+        code = "upstream_unavailable"
+        message = "The session authority could not be reached."
+        retry = "safe_same_operation"
     elif isinstance(exc, (httpx.TimeoutException, TimeoutError)):
         code = "upstream_timeout"
         message = "The session authority did not respond in time."
+        retry = _ambiguous_mutation_retry(operation, "safe_same_operation")
+    elif isinstance(
+        exc, (httpx.NetworkError, httpx.RemoteProtocolError, httpx.ProxyError)
+    ):
+        code = "upstream_unavailable"
+        message = "The connection to the session authority was lost."
+        retry = _ambiguous_mutation_retry(operation, "safe_same_operation")
+    elif isinstance(exc, UpstreamResponseError):
+        code = "upstream_failure"
+        message = "The session authority sent a response that could not be read."
         retry = _ambiguous_mutation_retry(operation, "safe_same_operation")
     else:
         code = "internal_error"
@@ -391,7 +454,11 @@ def failure(
         "server_time": _server_time(),
         "data": None,
         "actions": _recovery_actions(
-            operation, retry, session_id=session_id, profile=profile
+            operation,
+            retry,
+            session_id=session_id,
+            profile=profile,
+            unsigned_result=signed_result and http_status == 503,
         ),
         "error": error,
     }
@@ -403,7 +470,7 @@ def failure(
 def normalize_status(value: object) -> str:
     """Map application states to the control-v1 state vocabulary."""
     status = str(value or "in_progress")
-    if status in {"challenges_generated", "created"}:
+    if status in {"challenges_generated", "created", "ready"}:
         return "ready"
     if status in {"complete", "completed"}:
         return "completed"
@@ -496,7 +563,7 @@ def session_actions(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
                 0,
                 action(
                     "mettle_get_round_feedback",
-                    f"Read feedback for novel-reasoning round {current_round}",
+                    f"Read round {current_round} feedback and the next round's data",
                     mutation=False,
                     idempotent=True,
                     arguments={

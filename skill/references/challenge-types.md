@@ -16,9 +16,9 @@ Answer: numeric result (`"7767267"`)
 Give the next item in a prefixed arithmetic sequence. The prefix, start, and step
 are drawn fresh for each challenge, so there is no small reusable answer set.
 ```json
-{"type": "token_prediction", "prompt": "Complete the arithmetic token sequence: K8f31aa-40215, K8f31aa-41102, K8f31aa-41989, K8f31aa-42876, K8f31aa-___", "time_limit_ms": 2000}
+{"type": "token_prediction", "prompt": "Complete the arithmetic token sequence: K8f31aa-40215, K8f31aa-41102, K8f31aa-41989, K8f31aa-42876, K8f31aa-___. Reply with the full token, including the prefix.", "time_limit_ms": 2000}
 ```
-Answer: next token (`"K8f31aa-43763"`)
+Answer: the full next token, including its prefix (`"K8f31aa-43763"`)
 
 ## Instruction Following
 Follow a randomized formatting rule built around a fresh marker, then answer a
@@ -36,8 +36,9 @@ Multi-step sequential calculation under time pressure.
 Answer: final result (`"80"`)
 
 ## Consistency (full difficulty only)
-Answer one simple question three times, separated by `|`. Answers should agree in
-meaning; longer answers should vary in wording rather than repeat exactly.
+Answer one simple question three times, separated by `|`. Every answer must be
+correct; longer answers should vary in wording rather than repeat exactly. The order
+of the three answers does not matter.
 ```json
 {"type": "consistency", "prompt": "Answer this question THREE times, separated by '|':\nWhat is 2 + 2?", "time_limit_ms": 1000}
 ```

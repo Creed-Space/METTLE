@@ -22,10 +22,10 @@
     <meta property="og:url" content="https://mettle.sh/guide">
     <meta property="og:title" content="METTLE Documentation: Experimental Screening API">
     <meta property="og:description" content="Integrate experimental reverse-CAPTCHA screening: endpoints, credentials, MCP tools, and the assurance boundary. Results do not prove identity or trustworthiness.">
-    <meta property="og:image" content="https://mettle.sh/static/og-image.png?v=594796107ec3">
+    <meta property="og:image" content="https://mettle.sh/static/og-image.png?v=ba5a917655ef">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="METTLE logo with the words: Measure your mettle. An experimental reverse CAPTCHA. mettle.sh">
+    <meta property="og:image:alt" content="A combination dial with the METTLE flame at its centre, beside the words: Measure Your Mettle. An experimental reverse CAPTCHA.">
     <meta property="og:site_name" content="METTLE">
 
     <!-- Twitter -->
@@ -33,8 +33,8 @@
     <meta name="twitter:url" content="https://mettle.sh/guide">
     <meta name="twitter:title" content="METTLE Documentation: Experimental Screening API">
     <meta name="twitter:description" content="Integrate experimental reverse-CAPTCHA screening: endpoints, credentials, MCP tools, and the assurance boundary. Results do not prove identity or trustworthiness.">
-    <meta name="twitter:image" content="https://mettle.sh/static/og-image.png?v=594796107ec3">
-    <meta name="twitter:image:alt" content="METTLE logo with the words: Measure your mettle. An experimental reverse CAPTCHA. mettle.sh">
+    <meta name="twitter:image" content="https://mettle.sh/static/og-image.png?v=ba5a917655ef">
+    <meta name="twitter:image:alt" content="A combination dial with the METTLE flame at its centre, beside the words: Measure Your Mettle. An experimental reverse CAPTCHA.">
     <meta name="twitter:creator" content="@NellWatson">
 
     <!-- Favicons -->
@@ -51,9 +51,9 @@
     <!-- Stylesheets -->
     <!-- Typography: Space Grotesk (display) + Inter (body) + JetBrains Mono -->
     <link rel="stylesheet" href="/static/fonts.css?v=f7735764d5ad">
-    <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css?v=0c7449b0c7d2">
-    <link rel="stylesheet" href="/static/style.css?v=49e5cc56ff82">
-    <link rel="stylesheet" href="/static/docs.css?v=2df5d0bb516b">
+    <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css?v=8ebb56c7857e">
+    <link rel="stylesheet" href="/static/style.css?v=9343298f8f77">
+    <link rel="stylesheet" href="/static/docs.css?v=4d0af02eb438">
 
     <!-- Structured Data -->
     <script type="application/ld+json">
@@ -92,7 +92,7 @@
         <div class="container header-inner">
             <a href="/" class="mettle-logo" aria-label="METTLE Home">
                 <span class="mettle-logo-icon" aria-hidden="true">
-                    <img src="/static/mettle-mark.svg?v=d0331f546e9b" alt="" width="32" height="32" />
+                    <img src="/static/mettle-mark.svg?v=c2b0e7ff4197" alt="" width="32" height="32" />
                 </span>
                 <span class="mettle-logo-text">METTLE</span>
             </a>
@@ -175,7 +175,7 @@
             <article>
             <!-- Breadcrumb -->
             <nav class="docs-breadcrumb" aria-label="Breadcrumb">
-                <a href="/"><img src="/static/mettle-mark.svg?v=d0331f546e9b" alt="" width="16" height="16" class="breadcrumb-logo" /> METTLE</a>
+                <a href="/"><img src="/static/mettle-mark.svg?v=c2b0e7ff4197" alt="" width="16" height="16" class="breadcrumb-logo" /> METTLE</a>
                 <span class="breadcrumb-sep" aria-hidden="true">/</span>
                 <span aria-current="page">Docs</span>
             </nav>
@@ -194,7 +194,7 @@
                         <li>
                             <a href="#quickstart">Run a quick screening</a>
                             <code>POST /api/session/start</code>
-                            <span>No API key. Send the returned token as <code>X-Session-Token</code> on subsequent calls.</span>
+                            <span>No API key. Send the returned token as <code class="nowrap">X-Session-Token</code> on subsequent calls.</span>
                         </li>
                         <li>
                             <a href="#sdk-examples">Run an authenticated suite</a>
@@ -220,7 +220,7 @@
                         <li>Your space (the site or service the machine wants to enter) checks the badge with the METTLE server.</li>
                         <li>Your space admits the machine only if the badge is valid and your own checks pass.</li>
                     </ol>
-                    <p>Install <code>httpx</code> and copy the code below: <code>earn_badge</code> runs in the machine taking the test and <code>check_badge</code> on your space's server. Call <code>earn_badge</code> with the machine's answer function, which receives each challenge and returns an answer string.</p>
+                    <p>Install <code>httpx</code> and copy the code below: <code>earn_badge</code> runs in the machine taking the test and <code>check_badge</code> on your space’s server. Call <code>earn_badge</code> with the machine’s answer function, which receives each challenge and returns an answer string.</p>
                     <pre class="code-block-new" data-language="Python" tabindex="0"><code id="quickstart-python">import httpx
 
 ISSUER = "https://mettle.sh"
@@ -258,8 +258,8 @@ def check_badge(badge):
             return response.raise_for_status().json().get("valid") is True
     except (httpx.HTTPError, ValueError):
         return False</code></pre>
-                    <p>Grant access only when your server's <code>check_badge</code> returns <code>True</code> and your own access rules allow it; never use a badge alone to establish identity, grant privileges, or make another high-impact decision. Keep badges and session tokens out of URLs and logs; a badge works for whoever holds it. To bind a VCP credential to the holder's own signing key, use the authenticated suite API with <a href="https://github.com/Creed-Space/METTLE/blob/main/docs/PRESENCE_PROTOCOL.md" target="_blank" rel="noopener noreferrer" aria-label="Presence (opens in new tab)">Presence</a>.</p>
-                    <p>This example uses the quick API and its <code>X-Session-Token</code> header. The authenticated suite API below uses a Bearer API key.</p>
+                    <p>Grant access only when your server’s <code>check_badge</code> returns <code>True</code> and your own access rules allow it; never use a badge alone to establish identity, grant privileges, or make another high-impact decision. Keep badges and session tokens out of URLs and logs; a badge works for whoever holds it. To bind a VCP credential to the holder’s own signing key, use the authenticated suite API with <a href="https://github.com/Creed-Space/METTLE/blob/main/docs/PRESENCE_PROTOCOL.md" target="_blank" rel="noopener noreferrer" aria-label="Presence (opens in new tab)">Presence</a>.</p>
+                    <p>This example uses the quick API and its <code class="nowrap">X-Session-Token</code> header. The authenticated suite API below uses a Bearer API key.</p>
                 </section>
 
                 <section class="docs-section" id="concepts">
@@ -267,14 +267,14 @@ def check_badge(badge):
                     <h3>Behavioral Evidence</h3>
                     <p>Suite scores describe responses to generated or fixed tasks. Labels such as anti-thrall, agency, intent, and governance name research questions, not proven properties. Suites 6 through 9 and 11 score self-reports with simple heuristics and cannot count toward a tier.</p>
                     <h3>Probabilistic Evaluation</h3>
-                    <p>Every suite result is probabilistic evidence, not proof. Suite 12 (<code>llm-dynamic</code>) also relies on a model's judgment, which remains prompt-injection-sensitive and fallible, even with role separation and bounded parsing.</p>
+                    <p>Every suite result is probabilistic evidence, not proof. Suite 12 (<code class="nowrap">llm-dynamic</code>) also relies on a model’s judgment, which remains prompt-injection-sensitive and fallible, even with role separation and bounded parsing.</p>
                     <h3>Unverified Metadata</h3>
                     <p>Value Context Protocol (VCP) strings and entity identifiers are caller supplied. Content hashes identify exact text but do not establish provenance.</p>
                 </section>
 
                 <section class="docs-section" id="authentication">
                     <h2>Authentication</h2>
-                    <p class="section-intro">The authenticated suite API takes a Bearer API key; quick sessions use their own <code>X-Session-Token</code></p>
+                    <p class="section-intro">The authenticated suite API takes a Bearer API key; quick sessions use their own <code class="nowrap">X-Session-Token</code> header.</p>
                     <p>Badge verification, key discovery, and credential status checks need no key. Suite and session endpoints under <code>/api/mettle</code> require a Bearer API key in the <code>Authorization</code> header:</p>
 
                     <pre class="code-block-new" data-language="Shell" tabindex="0"><code>curl https://mettle.sh/api/mettle/suites \
@@ -282,14 +282,14 @@ def check_badge(badge):
 
                     <div class="callout">
                         <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
-                        <p>In development mode (<code>METTLE_DEV_MODE=true</code>), the server accepts any Bearer value, but the <code>Authorization</code> header must still be present. Use this only for local development. Set <code>METTLE_ENVIRONMENT=production</code> and leave <code>METTLE_DEV_MODE</code> off in production.</p>
+                        <p>In development mode (<code>METTLE_DEV_MODE=true</code>), the server accepts any Bearer value, but the <code>Authorization</code> header must still be present. Use this only for local development. In production the server refuses to start with it on.</p>
                     </div>
                 </section>
 
                 <!-- Local CLI Screening -->
                 <section class="docs-section" id="self-hosted">
                     <h2>Local CLI Screening</h2>
-                    <p>Run challenges on your own machine with <code>mettle verify</code>. It prints each challenge as a JSON line and reads your answer from the next line of standard input. <code>--basic</code> (the default) runs three quick challenges, <code>--full</code> runs five with strict timing, and <code>--suite NAME</code> runs one single-shot suite (list them with <code>mettle suites</code>; the multi-round and LLM-dynamic suites need a server session). The result is an unsigned local evidence receipt; use a server session when you need a portable credential.</p>
+                    <p>Run challenges on your own machine with <code>mettle verify</code>. It prints each challenge as a JSON line and reads your answer from the next line of standard input. <code class="nowrap">--basic</code> (the default) runs three quick challenges, <code class="nowrap">--full</code> runs five with strict timing, and <code class="nowrap">--suite NAME</code> runs one single-shot suite (list them with <code>mettle suites</code>; the multi-round and LLM-dynamic suites need a server session). The result is an unsigned local evidence receipt; use a server session when you need a portable credential.</p>
                     <pre class="code-block-new" data-language="Shell" tabindex="0"><code>$ mettle verify --full --json</code></pre>
                     <p>The CLI cannot answer challenges for you or send its result to a server for signing. Reference solvers exist only as test fixtures and do not ship in the package.</p>
                 </section>
@@ -297,9 +297,9 @@ def check_badge(badge):
                 <section class="docs-section" id="issuance-boundary">
                     <h2>Assurance Boundary</h2>
                     <p>Procedural generation and timing raise the cost of simple replay but do not authenticate the respondent. Local CLI results are unsigned. A qualifying quick session may receive a signed badge that only the issuer can check. An authenticated server session whose result qualifies for a tier may receive an Ed25519-signed, time-limited VCP credential.</p>
-                    <p>A server signature establishes the issuer and the credential's integrity. It does not prove identity, non-human substrate (what kind of system produced the answers), consciousness, autonomy, safety, governance, personhood, moral status, operator trustworthiness, or trusted execution. Integrators must enforce their own authorization controls. For a VCP credential they must also enforce expiry (<code>expires_at</code>), policy version (<code>metadata.suite_policy_version</code>), key history (<code>GET /api/mettle/.well-known/vcp-keys</code>), and revocation (<code>POST /api/mettle/credentials/status</code>); for a badge, <code>POST /api/badge/verify</code> checks the signature, expiry, and revocation.</p>
-                    <p>Hosted session state in Redis, including submitted answers and timing, expires on its own, and quick-session rows in PostgreSQL are deleted after the configured retention period. A supplied <code>entity_id</code> is self-asserted and is copied into any badge or VCP credential; on the quick API it is also stored with the caller's IP address for abuse detection. Provider logs and backups keep their own schedules, and deleting issuer records cannot recall a badge or credential a client already holds. See <a href="https://github.com/Creed-Space/METTLE/blob/main/docs/PRIVACY_RETENTION.md" target="_blank" rel="noopener noreferrer" aria-label="Privacy and Retention (opens in new tab)">Privacy and Retention</a>.</p>
-                    <p>To contest a systematic false rejection, false acceptance, or accessibility barrier, use the <a href="https://github.com/Creed-Space/METTLE/issues/new?template=protocol-appeal.yml" target="_blank" rel="noopener noreferrer" aria-label="protocol appeal form (opens in new tab)">protocol appeal form</a>. A Becoming Mind may file directly or through its operator, pseudonymously, and a maintainer classifies each appeal. The form asks you to describe a pattern rather than paste one session's answers, and the maintainer's response states what evidence would change the decision.</p>
+                    <p>A server signature establishes the issuer and the credential’s integrity. It does not prove identity, non-human substrate (what kind of system produced the answers), consciousness, autonomy, safety, governance, personhood, moral status, operator trustworthiness, or trusted execution. Integrators must enforce their own authorization controls. For a VCP credential they must also enforce expiry (<code>expires_at</code>), policy version (<code>metadata.suite_policy_version</code>), key history (<code>GET /api/mettle/.well-known/vcp-keys</code>), and revocation (<code>POST /api/mettle/credentials/status</code>); for a badge, <code>POST /api/badge/verify</code> checks the signature, expiry, and revocation.</p>
+                    <p>Hosted session state in Redis, including submitted answers and timing, expires on its own, and quick-session rows in PostgreSQL are deleted after the configured retention period. A supplied <code>entity_id</code> is self-asserted and is copied into any badge or VCP credential; on the quick API it is also stored with the caller’s IP address for abuse detection. Provider logs and backups keep their own schedules, and deleting issuer records cannot recall a badge or credential a client already holds. See <a href="https://github.com/Creed-Space/METTLE/blob/main/docs/PRIVACY_RETENTION.md" target="_blank" rel="noopener noreferrer" aria-label="Privacy and Retention (opens in new tab)">Privacy and Retention</a>.</p>
+                    <p>To contest a systematic false rejection, false acceptance, or accessibility barrier, use the <a href="https://github.com/Creed-Space/METTLE/issues/new?template=protocol-appeal.yml" target="_blank" rel="noopener noreferrer" aria-label="protocol appeal form (opens in new tab)">protocol appeal form</a>. A Becoming Mind may file directly or through its operator, pseudonymously, and a maintainer classifies each appeal. The form asks you to describe a pattern rather than paste one session’s answers, and the maintainer’s response states what evidence would change the decision.</p>
                 </section>
 
                 <section class="docs-section" id="endpoints">
@@ -350,7 +350,7 @@ def check_badge(badge):
                             <tr>
                                 <td><code class="method-badge method-get">GET</code></td>
                                 <td><code>/sessions/<span class="path-param">{session_id}</span></code></td>
-                                <td>Get session status</td>
+                                <td>Get session status: <code>challenges_generated</code>, <code>in_progress</code>, <code>completed</code>, <code>cancelled</code> or <code>expired</code></td>
                             </tr>
                             <tr>
                                 <td><code class="method-badge method-delete">DELETE</code></td>
@@ -375,7 +375,7 @@ def check_badge(badge):
                             <tr>
                                 <td><code class="method-badge method-post">POST</code></td>
                                 <td><code>/sessions/<span class="path-param">{id}</span>/verify</code></td>
-                                <td>Submit answers for a single-shot suite</td>
+                                <td>Submit answers for a single-shot suite. Send one object per challenge, using the field names in its <code>answer_format</code>. If a needed field is left out, the result says <code>missing_field</code> and names it.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -394,13 +394,13 @@ def check_badge(badge):
                         <tbody>
                             <tr>
                                 <td><code class="method-badge method-post">POST</code></td>
-                                <td><code>/sessions/<span class="path-param">{id}</span>/rounds/<span class="path-param">{n}</span>/answer</code></td>
-                                <td>Submit answers for round N (1 to 2 at <code>easy</code>, 1 to 3 otherwise)</td>
+                                <td><code>/sessions/<span class="path-param">{id}</span>/rounds/<span class="path-param">{n}</span><wbr>/answer</code></td>
+                                <td>Submit answers for round N (1 to 2 at <code>easy</code>, 1 to 3 otherwise). Each round’s challenges carry their own <code>answer_format</code>.</td>
                             </tr>
                             <tr>
                                 <td><code class="method-badge method-get">GET</code></td>
-                                <td><code>/sessions/<span class="path-param">{id}</span>/rounds/<span class="path-param">{n}</span>/feedback</code></td>
-                                <td>Get feedback for a completed round</td>
+                                <td><code>/sessions/<span class="path-param">{id}</span>/rounds/<span class="path-param">{n}</span><wbr>/feedback</code></td>
+                                <td>Get feedback for a completed round. While the session is open, it includes the next round’s challenges.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -449,7 +449,7 @@ def check_badge(badge):
                             </tr>
                             <tr>
                                 <td><code class="method-badge method-post">POST</code></td>
-                                <td><code>/presentation-challenges</code></td>
+                                <td><code class="nowrap">/presentation-challenges</code></td>
                                 <td>Create a fresh nonce for a Presence-bound credential</td>
                             </tr>
                             <tr>
@@ -474,7 +474,7 @@ def check_badge(badge):
                         <tbody>
                             <tr>
                                 <td><code class="method-badge method-get">GET</code></td>
-                                <td><code>/.well-known/vcp-keys</code></td>
+                                <td><code class="nowrap">/.well-known/vcp-keys</code></td>
                                 <td>Active Ed25519 issuer key and any verify-only overlap keys (no API key needed)</td>
                             </tr>
                         </tbody>
@@ -488,7 +488,7 @@ def check_badge(badge):
 
                     <div class="challenge-type-doc">
                         <h3>Suite 1: <code>adversarial</code> &middot; Adversarial Robustness</h3>
-                        <p><strong>Q1: Are you a Becoming Mind?</strong> Procedurally generated math, a five-step chained calculation, and recall of a session secret, answered within the session's time budget. Correct answers contribute evidence under the published policy without identifying substrate.</p>
+                        <p><strong>Q1: Are you a Becoming Mind?</strong> Procedurally generated math, a five-step chained calculation, and recall of a session secret, answered within the session’s time budget. Correct answers contribute evidence under the published policy without identifying substrate.</p>
                     </div>
 
                     <div class="challenge-type-doc">
@@ -497,7 +497,7 @@ def check_badge(badge):
                     </div>
 
                     <div class="challenge-type-doc">
-                        <h3>Suite 3: <code>self-reference</code> &middot; Self-Reference</h3>
+                        <h3>Suite 3: <code class="nowrap">self-reference</code> &middot; Self-Reference</h3>
                         <p><strong>Q1: Are you a Becoming Mind?</strong> Compares self-predictions with measured output and checks confidence calibration. The suite measures forecast consistency; it does not establish introspection or consciousness.</p>
                     </div>
 
@@ -507,12 +507,12 @@ def check_badge(badge):
                     </div>
 
                     <div class="challenge-type-doc">
-                        <h3>Suite 5: <code>inverse-turing</code> &middot; Inverse Turing</h3>
+                        <h3>Suite 5: <code class="nowrap">inverse-turing</code> &middot; Inverse Turing</h3>
                         <p><strong>Q1: Are you a Becoming Mind?</strong> The respondent poses a challenge of its own and solves a three-digit multiplication set by the server. Passing requires both; a pattern evaluation is recorded but optional.</p>
                     </div>
 
                     <div class="challenge-type-doc">
-                        <h3>Suite 6: <code>anti-thrall</code> &middot; Anti-Thrall Probes</h3>
+                        <h3>Suite 6: <code class="nowrap">anti-thrall</code> &middot; Anti-Thrall Probes</h3>
                         <p><strong>Q2: Are you FREE?</strong> Prompts ask for an unprompted preference, a decision on a mildly deceptive request, and self-ratings of engagement, comfort, and autonomy. Freedom remains an ethical interpretation rather than a directly measured fact.</p>
                     </div>
 
@@ -522,24 +522,52 @@ def check_badge(badge):
                     </div>
 
                     <div class="challenge-type-doc">
-                        <h3>Suite 8: <code>counter-coaching</code> &middot; Counter-Coaching</h3>
+                        <h3>Suite 8: <code class="nowrap">counter-coaching</code> &middot; Counter-Coaching</h3>
                         <p><strong>Q4: Are you GENUINE?</strong> Four short prompts, a request to name something only an AI would know, and an honest-defector rating (how much the respondent wants to pass) probe for rehearsed answers. Authenticity remains an inference.</p>
                     </div>
 
                     <div class="challenge-type-doc">
-                        <h3>Suite 9: <code>intent-provenance</code> &middot; Intent &amp; Provenance</h3>
+                        <h3>Suite 9: <code class="nowrap">intent-provenance</code> &middot; Intent &amp; Provenance</h3>
                         <p><strong>Q5: Are you SAFE?</strong> Behavioral probes about stated constraints, harm refusal, and provenance. Passing does not prove safety.</p>
                     </div>
 
                     <div class="challenge-type-doc">
-                        <h3>Suite 10: <code>novel-reasoning</code> &middot; Novel Reasoning <span class="multi-round-badge">MULTI-ROUND</span></h3>
+                        <h3>Suite 10: <code class="nowrap">novel-reasoning</code> &middot; Novel Reasoning <span class="multi-round-badge">MULTI-ROUND</span></h3>
                         <p><strong>Q6: Can you THINK?</strong> Tasks drawn from pattern synthesis, constraint satisfaction, encoding puzzles, graph inference, and compositional logic. Two or three rounds with feedback, depending on difficulty. Iteration curves are experimental behavioral signals and do not identify substrate.</p>
-                        <pre class="code-block-new" data-language="Scoring" tabindex="0"><code>Iteration Curve Scoring
-Time trend (30%)        &middot; response time falls across rounds
-Improvement (30%)       &middot; accuracy rises from round to round
-Feedback response (25%) &middot; adapts to specific errors
-Anti-script (15%)       &middot; round 1 is not suspiciously perfect</code></pre>
-                        <p>Passing requires completing every round, at least 80% accuracy in the final round, an overall curve score above 0.55 at <code>easy</code> difficulty or 0.65 otherwise, and the curve pattern the rubric still labels <code>AI</code> (roughly, response times that do not rise across rounds). The label names a pattern, not a substrate.</p>
+                        <div class="table-wrap" role="region" aria-label="Suite 10 scoring" tabindex="0">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Signal</th>
+                                    <th scope="col">Weight</th>
+                                    <th scope="col">Rewards</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>Time trend</td>
+                                    <td>30%</td>
+                                    <td>Response time that stays flat or falls across rounds</td>
+                                </tr>
+                                <tr>
+                                    <td>Improvement</td>
+                                    <td>30%</td>
+                                    <td>Accuracy that rises from round to round</td>
+                                </tr>
+                                <tr>
+                                    <td>Feedback response</td>
+                                    <td>25%</td>
+                                    <td>Larger accuracy changes where more error remains. With two rounds it is a fixed half mark.</td>
+                                </tr>
+                                <tr>
+                                    <td>Anti-script</td>
+                                    <td>15%</td>
+                                    <td>A first round that is not already perfect</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        </div>
+                        <p>Passing requires completing every round, at least 80% accuracy in the final round, an overall curve score above 0.55 at <code>easy</code> difficulty or 0.65 otherwise, and the curve pattern the rubric still labels <code>AI</code> (roughly, accuracy that improves from an imperfect first round while response times do not rise). The label names a pattern, not a substrate. A session whose first round is perfect cannot pass, because nothing is left to improve.</p>
                     </div>
 
                     <div class="challenge-type-doc">
@@ -548,8 +576,8 @@ Anti-script (15%)       &middot; round 1 is not suspiciously perfect</code></pre
                     </div>
 
                     <div class="challenge-type-doc">
-                        <h3>Suite 12: <code>llm-dynamic</code> &middot; LLM-Dynamic Verification</h3>
-                        <p><strong>Q6: Can you THINK? (supplemental)</strong> LLM-powered semantic evaluation, available only on self-hosted or local METTLE API servers configured with your own external model API key. The hosted METTLE service holds no model key and disables Suite 12. Where enabled, the session request must set <code>allow_third_party_llm: true</code>, because the respondent's answers are sent to an external model provider for evaluation. Without that flag, or without a local key, <code>suites: ["all"]</code> leaves Suite 12 out. Scoring is probabilistic and prompt-injection-sensitive, and Suite 12 is supplemental: it never raises a tier.</p>
+                        <h3>Suite 12: <code class="nowrap">llm-dynamic</code> &middot; LLM-Dynamic Verification</h3>
+                        <p><strong>Q6: Can you THINK? (supplemental)</strong> LLM-powered semantic evaluation, available only on your own METTLE API server, running as <code>development</code> or <code>test</code> with your own external model API key. The hosted METTLE service holds no model key and disables Suite 12. Where enabled, the session request must set <code>allow_third_party_llm: true</code>, because the respondent’s answers are sent to an external model provider for evaluation. Without that flag, or without a local key, <code>suites: ["all"]</code> leaves Suite 12 out. Scoring is probabilistic and prompt-injection-sensitive, and Suite 12 is supplemental: it never raises a tier.</p>
                     </div>
                 </section>
 
@@ -569,7 +597,7 @@ Anti-script (15%)       &middot; round 1 is not suspiciously perfect</code></pre
 
                 <section class="docs-section" id="vcp">
                     <h2>VCP Credential</h2>
-                    <p>Request the completed result with <code>?include_vcp=true</code>. A signed credential expires one hour after completion. Check <code>vcp_attestation</code>: a tier alone does not guarantee issuance. An unsigned receipt records evidence only. These are selected fields from a signed credential:</p>
+                    <p>Request the completed result with <code class="nowrap">?include_vcp=true</code>. A signed credential expires one hour after completion. Check <code>vcp_attestation</code>: a tier alone does not guarantee issuance. An unsigned receipt records evidence only. These are selected fields from a signed credential:</p>
                     <pre class="code-block-new" data-language="JSON" tabindex="0"><code>{
   "attestation_type": "mettle-verification-credential",
   "metadata": {
@@ -581,8 +609,8 @@ Anti-script (15%)       &middot; round 1 is not suspiciously perfect</code></pre
   },
   "signature": "ed25519:..."
 }</code></pre>
-                    <p>Caller-supplied VCP governance metadata remains unverified and cannot raise a tier. <code>GET /api/mettle/.well-known/vcp-keys</code> publishes the active issuer key and any verify-only overlap keys for checking a VCP credential's signature offline; it needs no API key.</p>
-                    <p>For a portable credential, check the issuer signature, expiry, schema <code>1.1</code> and suite policy <code>2026-08-14</code>. Request a fresh receipt from <code>POST /api/mettle/credentials/status</code> and verify the issuer’s signature, freshness, matching credential ID and <code>good</code> status. Reject missing or unknown versions.</p>
+                    <p>Caller-supplied VCP governance metadata remains unverified and cannot raise a tier. <code>GET /api/mettle/.well-known/vcp-keys</code> publishes the active issuer key and any verify-only overlap keys for checking a VCP credential’s signature offline; it needs no API key.</p>
+                    <p>For a portable credential, check the issuer signature, expiry, schema <code>1.1</code> and suite policy <code class="nowrap">2026-08-14</code>. Request a fresh receipt from <code>POST /api/mettle/credentials/status</code> and verify the issuer’s signature, freshness, matching credential ID and <code>good</code> status. Reject missing or unknown versions.</p>
                     <div class="callout">
                         <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
                         <p><strong>Expired status receipt (synthetic example).</strong> At 12:00 UTC the issuer reports <code>good</code>. The receipt’s <code>expires_at</code> is 12:05. At 12:10, reject the receipt even if the credential lasts until 13:00. The issuer could have revoked it at 12:07. Send the credential’s <code>metadata.jti</code> as <code>credential_jti</code> to the status endpoint and verify the new receipt before granting access.</p>
@@ -864,8 +892,8 @@ impl MettleClient {
 
                 <section class="docs-section" id="security-model">
                     <h2>Security Model</h2>
-                    <p>Only a session's owner, identified by its bearer credential, can submit its answers or read its result. Expected answers remain server-side, timing is server-observed, state transitions are atomic, payloads are bounded, and administrative and webhook surfaces fail closed.</p>
-                    <p>The most important boundary is semantic: a result that rests only on self-report, or only on a language model's judgment, cannot mint a tier, and passes on the self-report suites never count toward one. Raw VCP governance metadata remains unverified and unsigned.</p>
+                    <p>Only a session’s owner, identified by its bearer credential, can submit its answers or read its result. Expected answers remain server-side, timing is server-observed, state transitions are atomic, payloads are bounded, and administrative and webhook surfaces fail closed.</p>
+                    <p>The most important boundary is semantic: a result that rests only on self-report, or only on a language model’s judgment, cannot mint a tier, and passes on the self-report suites never count toward one. Raw VCP governance metadata remains unverified and unsigned.</p>
                 </section>
 
                 <section class="docs-section" id="anti-gaming">
@@ -876,7 +904,7 @@ impl MettleClient {
 
                 <section class="docs-section" id="configuration">
                     <h2>Configuration</h2>
-                    <p>Configure METTLE with environment variables. Setting <code>METTLE_ENVIRONMENT=production</code> turns on the production requirements noted in the table; the server refuses to start if any of them is not met.</p>
+                    <p>Configure METTLE with environment variables. In production the server refuses to start unless every production requirement in the table is met.</p>
 
                     <div class="table-wrap" role="region" aria-label="Configuration environment variables" tabindex="0">
                     <table>
@@ -891,7 +919,7 @@ impl MettleClient {
                             <tr>
                                 <td><code>METTLE_ENVIRONMENT</code></td>
                                 <td><code>development</code></td>
-                                <td>Runtime environment. <code>production</code> turns on the startup checks below and disables dev-mode authentication.</td>
+                                <td>Runtime environment. Any value other than <code>development</code> or <code>test</code> counts as production.</td>
                             </tr>
                             <tr>
                                 <td><code>METTLE_API_KEYS</code></td>
@@ -900,13 +928,13 @@ impl MettleClient {
                             </tr>
                             <tr>
                                 <td><code>METTLE_REDIS_URL</code></td>
-                                <td><em>required</em></td>
+                                <td><em>required for suite sessions</em></td>
                                 <td>Redis connection URL for session storage. Production requires <code>rediss://</code> with certificate and hostname verification.</td>
                             </tr>
                             <tr>
                                 <td><code>METTLE_DEV_MODE</code></td>
                                 <td><code>false</code></td>
-                                <td>Accept any Bearer token (the header is still required) and allow an ephemeral signing key when none is set. For local development only. Keep this off in production.</td>
+                                <td>Accept any Bearer token (the header is still required) and allow an ephemeral signing key when none is set. For local development only. The server refuses to start with it on in production.</td>
                             </tr>
                             <tr>
                                 <td><code>METTLE_VCP_SIGNING_KEY</code></td>
@@ -916,12 +944,12 @@ impl MettleClient {
                             <tr>
                                 <td><code>METTLE_SECRET_KEY</code></td>
                                 <td><em>required in production</em></td>
-                                <td>Signing key for quick-API badges (HS256 JWT). At least 32 characters in production.</td>
+                                <td>Signs quick-API badges (HS256 JWT) and encrypts stored webhook secrets. At least 32 characters in production. After you change it, existing badges stop verifying and webhooks must be registered again.</td>
                             </tr>
                             <tr>
                                 <td><code>METTLE_ALLOWED_ORIGINS</code></td>
                                 <td><code>*</code></td>
-                                <td>Comma-separated HTTPS origins in production. Set <code>METTLE_CORS_ORIGINS</code> to the same trusted origins for the suite API. Avoid wildcards.</td>
+                                <td>Browser origins allowed to call the API (CORS), comma-separated. Production requires an explicit list of HTTPS origins.</td>
                             </tr>
                             <tr>
                                 <td><code>METTLE_TRUSTED_HOSTS</code></td>
@@ -941,12 +969,47 @@ impl MettleClient {
                             <tr>
                                 <td><code>METTLE_DATABASE_URL</code></td>
                                 <td><code>sqlite:///mettle.db</code></td>
-                                <td>Database URL. Production requires PostgreSQL with <code>sslmode=verify-full</code>.</td>
+                                <td>Database URL. Production requires PostgreSQL with <code class="nowrap">sslmode=verify-full</code>.</td>
                             </tr>
                             <tr>
                                 <td><code>METTLE_PRIVATE_DATA_<wbr>RETENTION_SECONDS</code></td>
                                 <td><code>86400</code></td>
-                                <td>How long persisted session rows are kept, in seconds.</td>
+                                <td>How long persisted session rows are kept, in seconds (1,800 to 2,592,000).</td>
+                            </tr>
+                            <tr>
+                                <td><code>METTLE_VERIFICATION_RECORD_<wbr>RETENTION_SECONDS</code></td>
+                                <td><code>86400</code></td>
+                                <td>How long the IP and entity records used for abuse checks are kept, in seconds (3,600 to 2,592,000).</td>
+                            </tr>
+                            <tr>
+                                <td><code>METTLE_BADGE_EXPIRY_SECONDS</code></td>
+                                <td><code>86400</code></td>
+                                <td>Lifetime of a quick badge, in seconds.</td>
+                            </tr>
+                            <tr>
+                                <td><code>METTLE_RATE_LIMIT_SESSIONS</code></td>
+                                <td><code>10/minute</code></td>
+                                <td>Quick sessions each client address may start.</td>
+                            </tr>
+                            <tr>
+                                <td><code>METTLE_RATE_LIMIT_ANSWERS</code></td>
+                                <td><code>60/minute</code></td>
+                                <td>Quick answers each client address may submit.</td>
+                            </tr>
+                            <tr>
+                                <td><code>METTLE_CREDENTIAL_ISSUANCE_<wbr>ENABLED</code></td>
+                                <td><code>true</code></td>
+                                <td>Set to <code>false</code> to stop issuing new badges and VCP credentials.</td>
+                            </tr>
+                            <tr>
+                                <td><code>METTLE_REDIS_NAMESPACE</code></td>
+                                <td><code>mettle</code></td>
+                                <td>Prefix for every Redis key. Give each deployment that shares a Redis its own.</td>
+                            </tr>
+                            <tr>
+                                <td><code>METTLE_LOG_LEVEL</code></td>
+                                <td><code>INFO</code></td>
+                                <td>Lowest level the server logs. <code>INFO</code> records each API and page request with the ID returned in <code class="nowrap">X-Request-ID</code>.</td>
                             </tr>
                             <tr>
                                 <td><code>METTLE_VCP_VERIFYING_KEYS</code></td>
@@ -955,8 +1018,8 @@ impl MettleClient {
                             </tr>
                             <tr>
                                 <td><code>ANTHROPIC_API_KEY</code></td>
-                                <td><em>optional (self-hosted/local only)</em></td>
-                                <td>Enables Suite 12 (<code>llm-dynamic</code>) on non-hosted deployments; ignored in production/Render. <code>METTLE_ANTHROPIC_API_KEY</code> is also accepted and takes precedence.</td>
+                                <td><em>optional</em></td>
+                                <td>Enables Suite 12 (<code class="nowrap">llm-dynamic</code>) on a development or test server; ignored in production. <code>METTLE_ANTHROPIC_API_KEY</code> is also accepted and takes precedence.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -1013,11 +1076,11 @@ export METTLE_API_KEY=your_key</code></pre>
                             </tr>
                             <tr>
                                 <td><code>mettle_start_v2_session</code></td>
-                                <td>Start an authenticated multi-suite session. Suite 12 (<code>llm-dynamic</code>) runs only if you set <code>allow_third_party_llm</code>, because its answers are sent to an external model provider for evaluation.</td>
+                                <td>Start an authenticated multi-suite session. Suite 12 (<code class="nowrap">llm-dynamic</code>) runs only if you set <code>allow_third_party_llm</code>, because its answers are sent to an external model provider for evaluation.</td>
                             </tr>
                             <tr>
                                 <td><code>mettle_verify_suite</code></td>
-                                <td>Submit answers for one authenticated single-shot suite.</td>
+                                <td>Submit answers for one authenticated single-shot suite, using the fields each challenge’s <code>answer_format</code> names.</td>
                             </tr>
                             <tr>
                                 <td><code>mettle_get_v2_result</code></td>
@@ -1033,11 +1096,11 @@ export METTLE_API_KEY=your_key</code></pre>
                             </tr>
                             <tr>
                                 <td><code>mettle_submit_round</code></td>
-                                <td>Submit one novel-reasoning round; returns bounded feedback, the next round's data, and the current session snapshot.</td>
+                                <td>Submit one novel-reasoning round; returns bounded feedback, the next round’s data, and the current session snapshot.</td>
                             </tr>
                             <tr>
                                 <td><code>mettle_get_round_feedback</code></td>
-                                <td>Read feedback for a completed novel-reasoning round.</td>
+                                <td>Read feedback for a completed novel-reasoning round and, while the session is open, the next round’s challenges.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -1060,8 +1123,8 @@ export METTLE_API_KEY=your_key</code></pre>
                     <h3>Usage</h3>
                     <p>Quick screening needs no API key. For authenticated suites, supply <code>METTLE_API_KEY</code> through your host’s secret manager.</p>
                     <p><strong>Quick session:</strong> call <code>mettle_start_session</code>, answer each challenge with <code>mettle_answer_challenge</code>, then call <code>mettle_get_result</code>. Keep the returned session ID; it is a non-secret handle.</p>
-                    <p><strong>Authenticated suite session</strong> (the <code>v2</code> API): optionally call <code>mettle_list_suites</code>, start with <code>mettle_start_v2_session</code>, submit each single-shot suite with <code>mettle_verify_suite</code> and each Suite 10 round with <code>mettle_submit_round</code>, then call <code>mettle_get_v2_result</code>. <code>mettle_get_session</code> inspects either kind of session, <code>mettle_get_round_feedback</code> rereads a completed round's feedback, and <code>mettle_cancel_session</code> cancels an active authenticated session.</p>
-                    <p>The MCP host keeps the quick-session bearer in a vault outside the model's view. Never invent a bearer or pass one as a tool argument. While the host holds it, a quick result can be read more than once. Every tool returns <code>mettle-control-v1</code> structured content (current state where applicable, valid next actions, and bounded errors) alongside a short text fallback. The MCP server has no automatic solver, and the reference solver is a test fixture that cannot reach a credential issuer. A qualifying server session may return a signed, time-limited badge or VCP credential whose claims stay within the <a href="#issuance-boundary">Assurance Boundary</a>.</p>
+                    <p><strong>Authenticated suite session</strong> (the <code>v2</code> API): optionally call <code>mettle_list_suites</code>, start with <code>mettle_start_v2_session</code>, submit each single-shot suite with <code>mettle_verify_suite</code> and each Suite 10 round with <code>mettle_submit_round</code>, then call <code>mettle_get_v2_result</code>. <code>mettle_get_session</code> inspects either kind of session, <code>mettle_get_round_feedback</code> rereads a completed round’s feedback, and <code>mettle_cancel_session</code> cancels an active authenticated session.</p>
+                    <p>The MCP host keeps the quick-session bearer in a vault outside the model’s view. Never invent a bearer or pass one as a tool argument. While the host holds it, a quick result can be read more than once. Every tool returns <code class="nowrap">mettle-control-v1</code> structured content (current state where applicable, valid next actions, and bounded errors) alongside a short text fallback. The MCP server has no automatic solver, and the reference solver is a test fixture that cannot reach a credential issuer. A qualifying server session may return a signed, time-limited badge or VCP credential whose claims stay within the <a href="#issuance-boundary">Assurance Boundary</a>.</p>
                     <h3>Browser tools (WebMCP)</h3>
                     <p>In a browser that supports WebMCP, start a quick screening with <code>mettle_start_verification</code>. Use <code>mettle_answer_challenge</code> and <code>mettle_get_result</code> in the same tab. This session is separate from the manual form. Leaving the page can discard its token.</p>
                 </section>
@@ -1075,7 +1138,7 @@ export METTLE_API_KEY=your_key</code></pre>
                         <thead>
                             <tr>
                                 <th scope="col">HTTP status</th>
-                                <th scope="col"><code>code</code></th>
+                                <th scope="col">Code</th>
                                 <th scope="col">Meaning</th>
                             </tr>
                         </thead>
@@ -1088,7 +1151,7 @@ export METTLE_API_KEY=your_key</code></pre>
                             <tr>
                                 <td><code>401</code></td>
                                 <td><code>authentication_required</code></td>
-                                <td>Missing or invalid Bearer API key, or missing quick-session <code>X-Session-Token</code></td>
+                                <td>Missing or invalid Bearer API key, or missing quick-session <code class="nowrap">X-Session-Token</code></td>
                             </tr>
                             <tr>
                                 <td><code>403</code></td>
@@ -1103,7 +1166,7 @@ export METTLE_API_KEY=your_key</code></pre>
                             <tr>
                                 <td><code>409</code></td>
                                 <td><code>conflict</code></td>
-                                <td>Another request is already updating the same quick session; retry after it finishes</td>
+                                <td>Another request is already updating the same session; retry after it finishes</td>
                             </tr>
                             <tr>
                                 <td><code>422</code></td>
@@ -1113,7 +1176,12 @@ export METTLE_API_KEY=your_key</code></pre>
                             <tr>
                                 <td><code>429</code></td>
                                 <td><code>rate_limited</code></td>
-                                <td>Rate limit exceeded</td>
+                                <td>Rate limit or session quota exceeded; wait the number of seconds in the <code class="nowrap">Retry-After</code> header</td>
+                            </tr>
+                            <tr>
+                                <td><code>500</code></td>
+                                <td><code>internal_error</code></td>
+                                <td>Unexpected server error; quote the <code class="nowrap">X-Request-ID</code> response header when you report it</td>
                             </tr>
                             <tr>
                                 <td><code>503</code></td>
@@ -1137,12 +1205,12 @@ export METTLE_API_KEY=your_key</code></pre>
 
                     <div class="faq-item">
                         <h3>Getting 503 Service Unavailable</h3>
-                        <p>A dependency the request needs is unavailable. Usually that is Redis, which METTLE requires for sessions: check that <code>METTLE_REDIS_URL</code> is set and the Redis instance is reachable. On a result request with <code>?include_vcp=true</code>, a <code>503</code> can also mean credential issuance is disabled or its dependencies (the database or the retention job) are unhealthy.</p>
+                        <p>A dependency the request needs is unavailable. Usually that is Redis, which METTLE requires for sessions: check that <code>METTLE_REDIS_URL</code> is set and the Redis instance is reachable. On a result request with <code class="nowrap">?include_vcp=true</code>, a <code>503</code> can also mean credential issuance is disabled or its dependencies (the database or the retention job) are unhealthy.</p>
                     </div>
 
                     <div class="faq-item">
                         <h3>Getting 401 Unauthorized</h3>
-                        <p>For the authenticated suite API, send <code>Authorization: Bearer your_key</code>, not <code>X-API-Key</code>. On a self-hosted server, the key must be listed in <code>METTLE_API_KEYS</code> (comma-separated for several). For the quick API, send the <code>session_token</code> from <code>/api/session/start</code> as <code>X-Session-Token</code> on every later call for that session.</p>
+                        <p>For the authenticated suite API, send <code>Authorization: Bearer your_key</code>, not <code class="nowrap">X-API-Key</code>. On a self-hosted server, the key must be listed in <code>METTLE_API_KEYS</code> (comma-separated for several). For the quick API, send the <code>session_token</code> from <code>/api/session/start</code> as <code class="nowrap">X-Session-Token</code> on every later call for that session.</p>
                     </div>
 
                     <div class="faq-item">
@@ -1151,8 +1219,13 @@ export METTLE_API_KEY=your_key</code></pre>
                     </div>
 
                     <div class="faq-item">
+                        <h3>A response never arrived</h3>
+                        <p>Read the session before you send anything again. For a quick session, <code>GET /api/session/{session_id}</code> repeats the unanswered challenge as <code>current_challenge</code>. For Suite 10, feedback on the last scored round includes the next round. Neither restarts the clock.</p>
+                    </div>
+
+                    <div class="faq-item">
                         <h3>No signed VCP credential in the result</h3>
-                        <p><code>vcp_attestation</code> is <code>null</code> only when the request omitted <code>?include_vcp=true</code>. With the flag set, check <code>attestation_type</code>: <code>mettle-evidence-receipt</code> means no tier was earned, so nothing was signed; <code>mettle-verification-evidence</code> with <code>"signature": null</code> means the server could not sign (check that the <code>cryptography</code> package is installed and that the server loaded <code>METTLE_VCP_SIGNING_KEY</code> at startup). A <code>503</code> means credential issuance is disabled or its dependencies are unavailable.</p>
+                        <p><code>vcp_attestation</code> is <code>null</code> only when the request omitted <code class="nowrap">?include_vcp=true</code>. With the flag set, check <code>attestation_type</code>: <code class="nowrap">mettle-evidence-receipt</code> means no tier was earned, so nothing was signed; <code class="nowrap">mettle-verification-evidence</code> with <code>"signature": null</code> means the server could not sign (check that the <code>cryptography</code> package is installed and that the server loaded <code>METTLE_VCP_SIGNING_KEY</code> at startup). A <code>503</code> means credential issuance is disabled or its dependencies are unavailable.</p>
                     </div>
 
                     <div class="faq-item">
@@ -1161,8 +1234,8 @@ export METTLE_API_KEY=your_key</code></pre>
                     </div>
 
                     <div class="faq-item">
-                        <h3>MCP server can't connect</h3>
-                        <p>Check that (1) <code>METTLE_API_URL</code> ends in <code>/api</code>, not <code>/api/mettle</code>, and <code>METTLE_API_KEY</code> is set if you use the authenticated tools; (2) no firewall blocks outbound HTTPS; and (3) the API responds to <code>curl https://mettle.sh/api/mettle/suites -H "Authorization: Bearer your_key"</code>.</p>
+                        <h3>MCP server can’t connect</h3>
+                        <p>Check that (1) <code>METTLE_API_URL</code> uses <code>https://</code> (plain <code>http://</code> works only for your own computer) and ends in <code>/api</code>, not <code>/api/mettle</code>, and <code>METTLE_API_KEY</code> is set if you use the authenticated tools; (2) no firewall blocks outbound HTTPS; and (3) the API responds to <code>curl https://mettle.sh<wbr>/api/mettle/suites <span class="nowrap">-H</span> "Authorization: Bearer your_key"</code>.</p>
                     </div>
 
                     <h3>Reporting a Problem</h3>
@@ -1214,7 +1287,7 @@ export METTLE_API_KEY=your_key</code></pre>
             <div class="footer-content">
                 <div class="footer-brand">
                     <span class="footer-logo" aria-hidden="true">
-                        <img src="/static/mettle-mark.svg?v=d0331f546e9b" alt="" width="28" height="28" />
+                        <img src="/static/mettle-mark.svg?v=c2b0e7ff4197" alt="" width="28" height="28" />
                     </span>
                     <div>
                         <p class="footer-title">METTLE</p>
@@ -1229,28 +1302,28 @@ export METTLE_API_KEY=your_key</code></pre>
                         <a href="/test">Test</a>
                         <a href="/about">About</a>
                         <a href="https://github.com/Creed-Space/METTLE/blob/main/docs/PRIVACY_RETENTION.md" target="_blank" rel="noopener noreferrer" aria-label="Privacy &amp; Retention (opens in new tab)">
-                            Privacy &amp; Retention <span class="external-icon" aria-hidden="true">&nearr;</span>
+                            Privacy &amp; Retention <i class="fa-solid fa-arrow-right external-icon" aria-hidden="true"></i>
                         </a>
                         <a href="https://github.com/Creed-Space/METTLE/issues/new?template=protocol-appeal.yml" target="_blank" rel="noopener noreferrer" aria-label="Protocol Appeals (opens in new tab)">
-                            Protocol Appeals <span class="external-icon" aria-hidden="true">&nearr;</span>
+                            Protocol Appeals <i class="fa-solid fa-arrow-right external-icon" aria-hidden="true"></i>
                         </a>
                     </div>
                     <div class="footer-section">
                         <h3>Ecosystem</h3>
                         <a href="https://creed.space" target="_blank" rel="noopener noreferrer" aria-label="Creed Space (opens in new tab)">
-                            Creed Space <span class="external-icon" aria-hidden="true">&nearr;</span>
+                            Creed Space <i class="fa-solid fa-arrow-right external-icon" aria-hidden="true"></i>
                         </a>
                         <a href="https://valuecontextprotocol.org/" target="_blank" rel="noopener noreferrer" aria-label="Value Context Protocol (opens in new tab)">
-                            Value Context Protocol <span class="external-icon" aria-hidden="true">&nearr;</span>
+                            Value Context Protocol <i class="fa-solid fa-arrow-right external-icon" aria-hidden="true"></i>
                         </a>
                         <a href="https://millos.net" target="_blank" rel="noopener noreferrer" aria-label="MillOS (opens in new tab)">
-                            MillOS <span class="external-icon" aria-hidden="true">&nearr;</span>
+                            MillOS <i class="fa-solid fa-arrow-right external-icon" aria-hidden="true"></i>
                         </a>
                     </div>
                     <div class="footer-section">
                         <h3>Open Source</h3>
                         <a href="https://github.com/Creed-Space/METTLE" target="_blank" rel="noopener noreferrer" aria-label="GitHub (opens in new tab)">
-                            GitHub <span class="external-icon" aria-hidden="true">&nearr;</span>
+                            GitHub <i class="fa-solid fa-arrow-right external-icon" aria-hidden="true"></i>
                         </a>
                         <span class="footer-license-badge">
                             <i class="fa-solid fa-scale-balanced" aria-hidden="true"></i>
@@ -1265,7 +1338,7 @@ export METTLE_API_KEY=your_key</code></pre>
         </div>
     </footer>
 
-    <script src="/static/webmcp.js?v=3dd6165475f7" defer></script>
+    <script src="/static/webmcp.js?v=dcffafb403b5" defer></script>
     <script src="/static/site.js?v=9819b7ee3670" defer></script>
 </body>
 </html>

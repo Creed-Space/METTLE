@@ -2,6 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 from main import (
@@ -12,11 +13,13 @@ from main import (
     _admin_auth_failures,
     api_keys,
     app,
+    generate_signed_badge,
     limiter,
     revoked_badges,
     verification_graph,
     verification_timestamps,
     webhooks,
+    settings,
 )
 
 # Matches METTLE_ADMIN_API_KEY set in conftest.py
@@ -389,6 +392,15 @@ class TestRateTierEndpoints:
         assert "free" in data["tiers"]
         assert "pro" in data["tiers"]
         assert "enterprise" in data["tiers"]
+
+    def test_published_answer_limit_is_the_enforced_one(self, client):
+        """The limiter counts answers per address, so no plan may promise more."""
+        enforced = settings.rate_limit_answers
+        tiers = client.get("/api/keys/tiers").json()["tiers"]
+
+        assert {f"{tier['answers_per_minute']}/minute" for tier in tiers.values()} == {
+            enforced
+        }
 
     def test_revoke_api_key(self, client):
         RateTier.register_key(
@@ -920,3 +932,67 @@ class TestBadgeRevocation:
             )
 
         assert response.status_code == 503
+
+
+# === Badge Policy And Revocation Tests ===
+
+
+def _reissue(token: str, **changes: object) -> str:
+    """Sign the same claims again with some changed, or left out if ``None``."""
+    claims = jwt.decode(
+        token, settings.secret_key, algorithms=["HS256"], issuer="mettle-api"
+    )
+    claims.update(changes)
+    return jwt.encode(
+        {name: value for name, value in claims.items() if value is not None},
+        settings.secret_key,
+        algorithm="HS256",
+    )
+
+
+class TestBadgePolicyVersions:
+    """Only a badge issued under the current rules verifies."""
+
+    def test_current_badge_verifies(self, client):
+        issued = generate_signed_badge("agent", "basic", 1.0, "ses_current")
+        reply = client.post("/api/badge/verify", json={"token": issued["token"]})
+        assert reply.json()["valid"] is True
+
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            {"suite_policy_version": "2026-08-12"},
+            {"suite_policy_version": "2099-01-01"},
+            {"suite_policy_version": None},
+            {"credential_schema_version": "1.0"},
+            {"credential_schema_version": "9.9"},
+            {"credential_schema_version": None},
+        ],
+    )
+    def test_any_other_policy_fails_closed(self, client, changes):
+        issued = generate_signed_badge("agent", "basic", 1.0, "ses_other")
+        reply = client.post(
+            "/api/badge/verify", json={"token": _reissue(issued["token"], **changes)}
+        ).json()
+        assert reply["valid"] is False
+        assert reply["payload"] is None
+        assert "unsupported" in reply["error"]
+
+
+def test_losing_a_race_to_revoke_reports_the_revocation(client):
+    """Two requests can both find a badge unrevoked; only one insert succeeds."""
+    issued = generate_signed_badge("agent", "basic", 1.0, "ses_race")
+    database = MagicMock()
+    database.is_badge_revoked.side_effect = [False, True]
+    database.add_revoked_badge.return_value = False
+
+    with patch("main.db", database):
+        reply = client.post(
+            "/api/badge/revoke",
+            json={"token": issued["token"], "reason": "Revoked twice at once"},
+            headers={"X-Admin-Key": TEST_ADMIN_KEY},
+        )
+
+    assert reply.status_code == 200
+    assert reply.json()["revoked"] is False
+    assert reply.json()["message"] == "Badge already revoked"

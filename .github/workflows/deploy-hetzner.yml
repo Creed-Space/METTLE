@@ -51,10 +51,23 @@ jobs:
             -o UserKnownHostsFile="$TMPDIR_SSH/known_hosts" \
             root@188.245.61.204 "$GITHUB_SHA"
 
-      - name: Verify live mettle.sh and mettle.is endpoints
+      # A ready response alone could still come from the previous release.
+      - name: Verify that both domains serve this commit
         run: |
           set -euo pipefail
-          curl -fsS https://mettle.sh/api/health/ready
-          echo ""
-          curl -fsS https://mettle.is/api/health/ready
-          echo ""
+          for host in mettle.sh mettle.is; do
+            served=""
+            for _ in $(seq 1 20); do
+              served="$(curl -fsS --max-time 10 "https://$host/api/health/ready" \
+                | jq -r '.source_revision // empty' || true)"
+              if [ "$served" = "$GITHUB_SHA" ]; then
+                break
+              fi
+              sleep 6
+            done
+            if [ "$served" != "$GITHUB_SHA" ]; then
+              echo "::error::$host is not serving $GITHUB_SHA (got '${served:-no ready response}')"
+              exit 1
+            fi
+            echo "$host serves $served"
+          done

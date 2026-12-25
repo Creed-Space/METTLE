@@ -94,17 +94,10 @@ def _continuity_secret(presence: dict[str, Any]) -> bytes:
     return secret
 
 
-def issue_continuity_challenge(
+def _derive_continuity_challenge(
     presence: dict[str, Any], action: str
-) -> dict[str, Any] | None:
-    """Issue a microchallenge derived from the current transcript boundary."""
-    if presence.get("continuity_protocol") is None:
-        return None
-    if presence.get("continuity_protocol") != CONTINUITY_PROTOCOL:
-        raise ValueError("Unsupported Presence continuity protocol")
-    if presence.get("current_continuity") is not None:
-        raise RuntimeError("A Presence continuity challenge is already active")
-
+) -> dict[str, Any]:
+    """Derive the one microchallenge that belongs to this transcript boundary."""
     material = _canonical_bytes(
         {
             "protocol": CONTINUITY_PROTOCOL,
@@ -126,16 +119,29 @@ def issue_continuity_challenge(
         operand = int.from_bytes(stream[offset + 1 : offset + 5], "big")
         steps.append({"op": operation, "operand": operand})
         offset += 5
-    challenge_id = hashlib.sha256(material + stream).hexdigest()[:32]
-    challenge = {
+    return {
         "protocol": CONTINUITY_PROTOCOL,
-        "challenge_id": challenge_id,
+        "challenge_id": hashlib.sha256(material + stream).hexdigest()[:32],
         "start": start,
         "steps": steps,
     }
+
+
+def issue_continuity_challenge(
+    presence: dict[str, Any], action: str
+) -> dict[str, Any] | None:
+    """Issue a microchallenge derived from the current transcript boundary."""
+    if presence.get("continuity_protocol") is None:
+        return None
+    if presence.get("continuity_protocol") != CONTINUITY_PROTOCOL:
+        raise ValueError("Unsupported Presence continuity protocol")
+    if presence.get("current_continuity") is not None:
+        raise RuntimeError("A Presence continuity challenge is already active")
+
+    challenge = _derive_continuity_challenge(presence, action)
     presence["current_continuity"] = {
         "protocol": CONTINUITY_PROTOCOL,
-        "challenge_id": challenge_id,
+        "challenge_id": challenge["challenge_id"],
         "action": action,
         "expected": solve_continuity_challenge(challenge),
         "issued_at_unix_ms": int(time.time() * 1000),
@@ -154,6 +160,29 @@ def attach_continuity_challenge(
     return issued
 
 
+def reattach_continuity_challenge(
+    presence: dict[str, Any], action: str, client_payload: dict[str, Any]
+) -> dict[str, Any]:
+    """Copy a payload with the continuity challenge already active for ``action``.
+
+    The derivation is deterministic until the next accepted submission, so this
+    returns what the holder was first sent and changes no state.
+    """
+    issued = copy.deepcopy(client_payload)
+    if presence.get("continuity_protocol") is None:
+        return issued
+    current = presence.get("current_continuity")
+    challenge = _derive_continuity_challenge(presence, action)
+    if (
+        not isinstance(current, dict)
+        or current.get("action") != action
+        or current.get("challenge_id") != challenge["challenge_id"]
+    ):
+        raise ValueError("Presence continuity challenge is unavailable")
+    issued[CONTINUITY_CHALLENGE_KEY] = challenge
+    return issued
+
+
 def verify_continuity_answer(
     presence: dict[str, Any] | None,
     action: str,
@@ -168,8 +197,11 @@ def verify_continuity_answer(
         raise ValueError("Presence continuity challenge is unavailable")
     if not isinstance(answer, dict):
         raise ValueError("Presence continuity answer is required")
+    # Compared as bytes, because compare_digest raises on text outside ASCII. JSON
+    # can also carry a lone surrogate, which has no UTF-8 form, so escape it.
     if not hmac.compare_digest(
-        str(answer.get("challenge_id", "")), str(current.get("challenge_id", ""))
+        str(answer.get("challenge_id", "")).encode("utf-8", "backslashreplace"),
+        str(current.get("challenge_id", "")).encode("utf-8"),
     ):
         raise ValueError("Presence continuity challenge does not match current action")
     computed = answer.get("computed")

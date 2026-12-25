@@ -462,7 +462,7 @@ wheels = [
 
 [[package]]
 name = "mettle-verifier"
-version = "0.5.9"
+version = "0.5.12"
 source = { editable = "." }
 dependencies = [
     { name = "pydantic" },

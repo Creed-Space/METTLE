@@ -451,8 +451,16 @@ class TestSessionSecurityBoundaries:
         manager = SessionManager(redis)
         monkeypatch.setattr(session_manager_module, "SESSION_LOCK_TTL", 3)
 
+        renewed = asyncio.Event()
+
+        async def run_script(script: str, *_args: object) -> int:
+            if script == session_manager_module._LOCK_REFRESH_SCRIPT:
+                renewed.set()
+            return 1
+
+        redis.eval.side_effect = run_script
         async with manager._session_lock("session-1"):
-            await asyncio.sleep(1.05)
+            await asyncio.wait_for(renewed.wait(), timeout=30)
 
         scripts = [call.args[0] for call in redis.eval.await_args_list]
         assert session_manager_module._LOCK_REFRESH_SCRIPT in scripts
@@ -823,7 +831,12 @@ class TestGetRoundFeedbackExisting:
         }
 
         await manager.submit_round_answer(session_id, 1, round_answers)
-        await manager.submit_round_answer(session_id, 2, round_answers)
+        final = await manager.submit_round_answer(session_id, 2, round_answers)
+
+        feedback = await manager.get_round_feedback(session_id, 2)
+        assert feedback is not None
+        assert feedback["round"] == 2
+        assert feedback["accuracy"] == final["accuracy"]
 
     @pytest.mark.asyncio
     async def test_round_timing_is_per_round_not_cumulative_session_age(

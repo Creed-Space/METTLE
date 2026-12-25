@@ -48,12 +48,13 @@
 * [ ] Redis loss, recovery, and failover receipts identify the SHA and topology.
 * [ ] Holder soak, bounded load, production CORS, trusted host, proxy identity,
   security headers, and post-deploy smoke pass.
-* [ ] The read-only Render drift receipt matches both bound production services
-  plus every holder managed secret file, and includes no secret values, file
-  contents, or digests.
+* [ ] The read-only Render drift receipt matches the one bound service,
+  `mettle-api`, and includes no secret values, file contents, or digests.
 * [ ] Render auto-deploy remains disabled, and the tag-gated release workflow
-  promotes the exact release SHA to the API and MCP services before attaching
-  a successful provider receipt to the GitHub release.
+  promotes the exact release SHA to the API service before attaching a successful
+  provider receipt to the GitHub release.
+* [ ] One `deploy-hetzner.yml` run, dispatched from `main` at the release SHA, has
+  passed. It fails unless `mettle.sh` and `mettle.is` both report that SHA.
 * [ ] The public MCP handshake exposes exactly eleven tools and does not expose
   `mettle_auto_verify`; no tool invocation is needed for this release check.
 * [ ] Rollback target and signing-key incident procedure are rehearsed.
@@ -72,10 +73,10 @@
 
 ## Release receipt
 
-Record tag, source SHA, deployed SHA, Render deploy IDs and rollback targets,
-workflow URLs, artifact hashes, protocol
-versions, key fingerprints, review receipts, rollback candidate, open gates, and
-release-authority identity in one append-only receipt.
+Record tag, source SHA, deployed SHA, Render deploy IDs, the Hetzner workflow run,
+rollback targets, workflow URLs, artifact hashes, protocol versions, key
+fingerprints, review receipts, rollback candidate, open gates, and release-authority
+identity in one append-only receipt.
 
 Working if: no checkbox is satisfied by a different SHA or evidence class, every
 open checkbox is labeled as a gate, and the release manifest makes limitations

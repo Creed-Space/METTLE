@@ -26,7 +26,12 @@ def is_configured_api_key(api_key: str | None) -> bool:
         for key in os.getenv("METTLE_API_KEYS", "").split(",")
         if key.strip()
     ]
-    return any(secrets.compare_digest(api_key, key) for key in valid_keys)
+    # Compare bytes: compare_digest raises on non-ASCII text, which would turn a
+    # malformed header into a server error.
+    presented = api_key.encode("utf-8")
+    return any(
+        secrets.compare_digest(presented, key.encode("utf-8")) for key in valid_keys
+    )
 
 
 async def require_authenticated_user(
@@ -39,11 +44,10 @@ async def require_authenticated_user(
         )
 
     api_key = credentials.credentials
-    environment = os.getenv("METTLE_ENVIRONMENT", "development").lower()
-    dev_mode = (
-        os.getenv("METTLE_DEV_MODE", "false").lower() == "true"
-        and environment != "production"
-    )
+    environment = os.getenv("METTLE_ENVIRONMENT", "development").strip().lower()
+    dev_mode = os.getenv(
+        "METTLE_DEV_MODE", "false"
+    ).lower() == "true" and environment in {"development", "test"}
     valid = dev_mode or is_configured_api_key(api_key)
     if valid:
         key_fingerprint = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:12]

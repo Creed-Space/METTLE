@@ -152,8 +152,8 @@ reconstruct too much state:
    vocabularies, and result shapes.
 2. MCP has an additive structured control-v1 envelope, while REST, WebMCP, CLI,
    and SDKs still use their transport-specific response contracts.
-3. MCP inspection cannot restore challenge content lost after an ambiguous quick
-   response, and its hidden capability vault remains process-local.
+3. The MCP server's hidden capability vault remains process-local, so a restart
+   loses access to the quick sessions it started.
 4. Quick sessions have no cancellation operation. MCP also lacks credential
    validation and presentation operations.
 5. Control-v1 does not yet include plans, revisions, idempotency keys, budgets,

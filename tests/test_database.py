@@ -200,6 +200,32 @@ class TestInitDb:
 # ── get_db ───────────────────────────────────────────────────────────────────
 
 
+class TestDatabaseAddress:
+    @pytest.mark.parametrize("scheme", ["postgres", "postgresql"])
+    def test_postgresql_uses_the_driver_that_is_installed(self, scheme):
+        """SQLAlchemy 2.1 would otherwise look for psycopg 3, which is not."""
+        import database
+
+        with (
+            patch("database.DATABASE_URL", "sqlite://"),
+            patch("database.engine"),
+            patch("database.SessionLocal"),
+        ):
+            database.configure_database(f"{scheme}://db.example:5432/mettle")
+            assert database.engine.url.drivername == "postgresql+psycopg2"
+
+    def test_public_address_leaves_out_the_login_and_options(self):
+        """The password has a slash in it, which ``urlparse`` takes for a path."""
+        import database
+
+        address = (
+            "postgresql://admin:se/cret@db.example:5432/mettle"  # pragma: allowlist secret
+            "?sslpassword=hidden"
+        )
+        with patch("database.DATABASE_URL", address):
+            assert database.public_address() == "postgresql://db.example:5432"
+
+
 class TestGetDb:
     def test_get_db_yields_session(self, isolated_db):
         """get_db should yield a usable session and close it after."""
@@ -212,9 +238,11 @@ class TestGetDb:
     def test_get_db_closes_session_on_exit(self, isolated_db):
         """Session should be closed after context manager exits."""
         db = isolated_db
-        with db.get_db() as _session:
-            pass
-        # After exiting, session.close() has been called (no error expected)
+        with db.get_db() as session:
+            session.execute(db.Base.metadata.tables["sessions"].select())
+            assert session.in_transaction()
+        # Closing releases the transaction, and with it the pooled connection.
+        assert not session.in_transaction()
 
 
 # ── Session Operations ───────────────────────────────────────────────────────
@@ -367,6 +395,16 @@ class TestUpdateSessionResults:
 
         session_data = db.get_session("upd-2")
         assert session_data["completed"] is True
+
+    def test_a_late_write_cannot_drop_newer_results(self, isolated_db):
+        """Storage can be slow enough for answer 1 to arrive after answer 2."""
+        db = isolated_db
+        db.save_session("late", None, "basic", [MockChallenge()])
+        first, second = MockResult("first"), MockResult("second")
+        assert db.update_session_results("late", [first, second])
+        assert db.update_session_results("late", [first])
+        stored = db.get_session("late")["results"]
+        assert [result["challenge_id"] for result in stored] == ["first", "second"]
 
     def test_update_results_persists_badge_for_restart(self, isolated_db):
         db = isolated_db

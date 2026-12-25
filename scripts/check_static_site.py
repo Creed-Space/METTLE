@@ -14,6 +14,7 @@ import sys
 
 # Repository XML is bounded to 64 KiB and rejects DTDs before this parser runs.
 import xml.etree.ElementTree as ET  # nosec B405
+from functools import cache
 from html.parser import HTMLParser
 from importlib import import_module
 from pathlib import Path
@@ -99,11 +100,15 @@ def _local_path(url: str) -> str | None:
     return parsed.path
 
 
-def _check_page(name: str, errors: list[str]) -> PageParser:
+def _read_source(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _check_page(name: str, errors: list[str], read_source=_read_source) -> PageParser:
     path = STATIC / name
     parser = PageParser()
     try:
-        parser.feed(path.read_text(encoding="utf-8"))
+        parser.feed(read_source(path))
     except (OSError, json.JSONDecodeError) as exc:
         errors.append(f"{name}: cannot parse page: {exc}")
         return parser
@@ -134,17 +139,23 @@ def _check_page(name: str, errors: list[str]) -> PageParser:
     return parser
 
 
-def _check_fingerprints(errors: list[str]) -> None:
+def _check_fingerprints(errors: list[str], read_source=_read_source) -> None:
+    versions: dict[Path, str] = {}
     for source in [*STATIC.rglob("*.css"), *STATIC.glob("*.html")]:
-        text = source.read_text(encoding="utf-8")
+        text = read_source(source)
         for match in REFERENCE.finditer(text):
             relative = match.group("path")
             if not is_fingerprintable(relative):
                 continue
             target = STATIC / relative
-            if not target.is_file():
-                continue
-            expected = asset_version(target)
+            if target not in versions:
+                if not target.is_file():
+                    errors.append(
+                        f"{source.relative_to(STATIC)}: missing asset {relative}"
+                    )
+                    continue
+                versions[target] = asset_version(target)
+            expected = versions[target]
             if match.group("version") != expected:
                 errors.append(
                     f"{source.relative_to(STATIC)}: {relative} needs fingerprint v={expected}"
@@ -503,20 +514,20 @@ class _UiSmellParser(HTMLParser):
                 return
 
 
-def _check_ui_smells(errors: list[str]) -> None:
+def _check_ui_smells(errors: list[str], read_source=_read_source) -> None:
     """Reject high-confidence LLM UI smells across non-vendored static HTML/CSS."""
     for html_path in sorted(STATIC.rglob("*.html")):
         rel = html_path.relative_to(STATIC)
         if any(part in _SMELL_SKIP_DIRS for part in rel.parts):
             continue
         parser = _UiSmellParser(str(rel), errors)
-        parser.feed(html_path.read_text(encoding="utf-8"))
+        parser.feed(read_source(html_path))
 
     for css_path in sorted(STATIC.rglob("*.css")):
         rel = css_path.relative_to(STATIC)
         if any(part in _SMELL_SKIP_DIRS for part in rel.parts):
             continue
-        text = css_path.read_text(encoding="utf-8")
+        text = read_source(css_path)
         for label, pattern in (
             ("decorative eyebrow/kicker selector", _SMELL_CSS_EYEBROW),
             ("pulsing status/telemetry selector", _SMELL_CSS_PULSE),
@@ -529,13 +540,14 @@ def _check_ui_smells(errors: list[str]) -> None:
 
 def main() -> int:
     errors: list[str] = []
+    read_source = cache(_read_source)
     for name in sorted(PUBLIC_PAGES):
-        _check_page(name, errors)
-    _check_fingerprints(errors)
+        _check_page(name, errors, read_source)
+    _check_fingerprints(errors, read_source)
     _check_manifest(errors)
     _check_sitemap_and_robots(errors)
     _check_explainer_media(errors)
-    _check_ui_smells(errors)
+    _check_ui_smells(errors, read_source)
     if errors:
         print("Static site validation failed:", file=sys.stderr)
         for error in errors:

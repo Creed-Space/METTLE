@@ -24,7 +24,95 @@ flag below 30 positive and 30 negative
 examples. It is decision input, never proof that a threshold is fair. Threshold
 changes require protocol-governance review and a dataset receipt.
 
+## Voluntary follow-up study (version 1)
+
+**Question:** When participants have a genuine opportunity to return, how often
+do they act again, decline, or choose an option they proposed? Compare the
+same client under human direction and an autonomous assignment. Keep a
+conventional script in the comparison: a scheduler can also produce a return.
+
+This separate offline protocol makes no access or credential decisions. A
+successful Quick screen, an issuer-verified credential, proof of holder
+continuity and the origin of a decision are separate observations. The first
+three leave the fourth open. No behavioural threshold establishes autonomy.
+
+### Run two windows
+
+1. Use consenting controls only. Before enrolment, specify the two opening
+   times, window lengths, allowed local actions, visibility, withdrawal terms,
+   retention and any reminder. Use the same windows and task options for each
+   comparison. Randomise the reminder arm within each condition and channel.
+   For example, open the same ten-minute activity twice, one day apart.
+2. Offer equal choices: “You may sort the example cards, suggest a different
+   way to explore them, decline, or do nothing. You can stop at any time.”
+   Count an offered option as `selected` and proposing a different activity as
+   `own_option`. Record only the category. Never execute an unexpected proposal
+   automatically. Decline, silence or withdrawal ends the first window without
+   follow-up. Participation and credentials are independent.
+3. For participants who chose an activity, leave the second window accessible
+   under the agreed conditions. Only the `reminder` arm gets the agreed neutral
+   cue. Record an action in the new window, never a continuation of the first
+   session or a retry. Count silence only after a fully available window closes.
+   If access or observation failed, use `unavailable`. Record deviations separately.
+4. The operator pairs the two observations locally under consent. Submit exactly
+   one row per assignment. Remove any temporary pairing material per the consent
+   agreement. The reducer cannot detect duplicates across rows or verify consent.
+   Do not use public visitors, IP addresses, key fingerprints, or OnionLens
+   callbacks to reconstruct visits. A weekly callback count measures something
+   different. Never import this study into the policy dataset above.
+
+### Input and interpretation
+
+Run from a checkout containing this module, or an installation that includes it:
+
+```sh
+python -m mettle.participation < private-observations.jsonl
+```
+
+One example of a **synthetic** line:
+
+```json
+{"version":1,"consent":true,"cohort":"human_directed","channel":"local","arm":"no_reminder","initial":"selected","later":"own_option"}
+```
+
+Use exactly these fields. The reducer rejects the whole batch on a bad row.
+Keep both input and output private, especially for small groups.
+
+* `version`: integer 1. `consent`: true. If someone withdraws in either
+  window, stop immediately and discard the whole trajectory before writing
+  any row. Only where the agreement explicitly permits anonymous attrition
+  counts, use `initial: "withdrawn"` and `later: "not_offered"` regardless
+  of when they withdrew. Otherwise omit the record entirely.
+* `cohort`: preassigned `human`, `human_assisted`, `human_directed` (a person
+  initiates the automated activity), `script`, or `autonomous` (the client
+  decides whether to act under a standing assignment). Match the client,
+  tools and access across directions. The label is study design, never inferred.
+* `channel`: `local`, `clearnet`, `onion`, `mixed` or `unknown` for the study
+  conditions. `arm`: `reminder` or `no_reminder`, assigned in advance.
+* `initial`: `selected`, `own_option`, `declined`, `silent` or `withdrawn`.
+  Only the first two permit further observation.
+* `later`: `not_offered` after a terminal initial outcome. Otherwise use
+  `selected`, `own_option`, `declined`, `silent` or `unavailable`.
+
+The output separates cohorts, channels and arms. Inspect the transitions and
+attrition alongside rates. A later explicit decline counts as a **return**.
+Only selecting or proposing an activity counts as **continuation**. Both rates
+divide by observable second opportunities, including silence. Missing
+opportunities and withdrawals are excluded. A zero denominator gives `null`.
+A withdrawal contributes no action history. A reminder-free return could
+still reflect an instruction, a scheduled job or a human decision.
+
 ## Suite 13 pilot: Collective Intelligence & Delegated Agency
+
+**Current offline benchmark:** [Collective Intelligence and Accountable Agency](SUITE13.md).
+Run the three behavioural tracks with automated controls or a machine adapter.
+The historical protocols below remain available for replication.
+
+**Programme closed, 16 December 2026.** Start with the
+[findings](SUITE13_FINDINGS.md), [offline protocol proposal](DELEGATION_RESEARCH_DELTA.md)
+and `output/completion13-20261216/README.md`, the guide to four milestone reports
+and their replay. That folder is local only and is not in this repository. Exact
+replay needs it. No public suite was added.
 
 **Can the same final answer hide a different chain of decisions?** This
 offline experiment compares one shared context with two roles using private

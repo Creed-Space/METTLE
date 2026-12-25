@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 import re
+import unicodedata
 from .models import Challenge, ChallengeType, MettleResult, VerificationResult
 
 
@@ -9,7 +10,9 @@ def _contains_expected_keyword(text: str, keywords: object) -> bool:
     """Check whether ``text`` contains at least one expected factual keyword."""
     if not isinstance(keywords, list) or not keywords:
         return True
-    tokens = set(re.findall(r"[a-z0-9]+", text.casefold()))
+    # NFKC reads typeset forms such as "H₂O" as the characters they stand for.
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    tokens = set(re.findall(r"[a-z0-9]+", normalized))
     return any(isinstance(kw, str) and kw.casefold() in tokens for kw in keywords)
 
 
@@ -245,26 +248,35 @@ def verify_consistency(
         unique_responses = set(p.lower().strip() for p in parts)
         all_identical = len(unique_responses) == 1
 
-        # Check semantic consistency
-        reference = keys[0]
-        similarities = [_simple_similarity(reference, k) for k in keys[1:]]
-        avg_similarity = sum(similarities) / len(similarities) if similarities else 1.0
+        expected_keywords = challenge.data.get("expected_keywords")
+        factual_correct = all(
+            _contains_expected_keyword(p, expected_keywords) for p in parts
+        )
+
+        # Check semantic consistency against whichever answer the others match
+        # best, so the verdict does not depend on the order they were given in.
+        avg_similarity = 1.0
+        if len(keys) > 1:
+            avg_similarity = max(
+                sum(_simple_similarity(key, k) for k in keys[:i] + keys[i + 1 :])
+                / (len(keys) - 1)
+                for i, key in enumerate(keys)
+            )
 
         # AI behavior: varied phrasing (not identical) but consistent meaning (similar)
         # Human copy-paste: all identical
         # Human guessing: inconsistent
-        semantically_consistent = avg_similarity > 0.3 or all(
-            reference in k or k in reference for k in keys
+        # Answers that each name an accepted fact ("4", "four") already agree.
+        semantically_consistent = (
+            (bool(expected_keywords) and factual_correct)
+            or avg_similarity > 0.3
+            or any(all(key in k or k in key for k in keys) for key in keys)
         )
 
         # Pass if: factually accurate, semantically consistent, AND (not all identical OR very short answers)
         short_answer = all(
             len(p.split()) <= 3 for p in parts
         )  # Short answers can be identical
-        expected_keywords = challenge.data.get("expected_keywords")
-        factual_correct = all(
-            _contains_expected_keyword(p, expected_keywords) for p in parts
-        )
         correct = (
             factual_correct
             and semantically_consistent

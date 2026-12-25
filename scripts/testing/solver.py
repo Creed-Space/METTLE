@@ -259,7 +259,6 @@ def _solve_suite_answers(suite: str, client_data: dict[str, Any]) -> dict[str, A
         return {
             "dynamic_math": {
                 "computed": _solve_dynamic_math(dm.get("problem", "")),
-                "time_ms": 5,
             },
             "chained_reasoning": {
                 "computed_final": _solve_chained_reasoning(

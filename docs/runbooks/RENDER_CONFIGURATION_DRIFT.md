@@ -1,9 +1,12 @@
 # Render configuration drift
 
-METTLE keeps its working production services under direct Render ownership so
-their public identities and URLs remain stable. `render.yaml` is the reviewed
-provisioning contract. `deploy/render-production.json` binds each declaration
-to its existing service and workspace.
+This check covers one Render service, `mettle-api`. The public domains `mettle.sh`
+and `mettle.is` are deployed to a Hetzner host by `deploy-hetzner.yml`, and nothing
+here describes or verifies that host.
+
+`render.yaml` is the reviewed provisioning contract. `deploy/render-production.json`
+binds the declaration to its existing service and workspace, and lists the services
+that have been retired.
 
 ## Read-only check
 
@@ -50,6 +53,10 @@ addresses and still defeats a per-caller budget. The two-stage Render plus
 Cloudflare resolution is required. If either provider changes, replace its
 trust boundary and repeat the 61-request live spoof-resistance probe before
 acceptance.
+
+**Open:** the public domains now answer from Hetzner through Caddy. This repository
+holds no record of that host's proxy trust setting or of a repeated probe. Until
+both exist, treat per-address rate limits there as unproven.
 
 ## Reconciliation
 
