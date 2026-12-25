@@ -28,6 +28,8 @@ module.exports = defineConfig({
       'METTLE_DEV_MODE=true',
       'METTLE_SECRET_KEY=browser-test-secret-key-12345',
       'METTLE_ADMIN_API_KEY=browser-test-admin-key-12345', // pragma: allowlist secret, public test fixture
+      // Every test shares this server and address; the shipped limit has its own Python tests.
+      'METTLE_RATE_LIMIT_SESSIONS=100/minute',
       `python3 -m uvicorn main:app --host 127.0.0.1 --port ${PORT}`,
     ].join(' '),
     url: `http://127.0.0.1:${PORT}/api/health/ready`,
