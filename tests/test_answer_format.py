@@ -513,3 +513,38 @@ def test_training_pairs_determine_every_round_of_outputs(difficulty: str) -> Non
         for number, payload in rounds.items():
             assert len(payload["rule_family"]["rules"]) == len(_SEQUENCE_KINDS)
             assert len(_sequence_answers(payload)) == 1, (number, payload)
+
+
+@pytest.mark.parametrize(
+    ("generated", "accepted"),
+    [
+        ("Compute 2 * 3", True),
+        # The shape of our own challenge, which a respondent may well copy.
+        ({"type": "instant_computation", "task": "Compute 2 * 3"}, True),
+        ("   ", False),
+        ({}, False),
+        (None, False),
+    ],
+)
+def test_own_challenge_may_be_text_or_an_object(generated, accepted) -> None:
+    result = ChallengeAdapter.evaluate_single_shot(
+        "inverse-turing",
+        {"mutual_verification": {"generated_challenge": generated, "solution": "6"}},
+        {"mutual_verification": {"expected_solution": "6"}},
+    )
+    assert result["passed"] is accepted
+
+
+def test_true_is_not_one_inside_a_sequence() -> None:
+    server = {
+        "challenges": {"sequence_alchemy": {"all_test_answers": [[1, 18], [0, 5]]}}
+    }
+
+    def accuracy(outputs: list) -> float:
+        return ChallengeAdapter.evaluate_novel_round(
+            "sequence_alchemy", 1, {"test_outputs": outputs}, server
+        )["accuracy"]
+
+    assert accuracy([[True, 18], [False, 5]]) == 0.0
+    assert accuracy([[1, 18], [0, 5]]) == 1.0
+    assert accuracy([[1, 18, 2], [0]]) == 0.0

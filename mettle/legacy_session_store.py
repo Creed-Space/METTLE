@@ -123,6 +123,8 @@ def _deserialize(raw: str | bytes) -> LegacySessionRecord:
         ValueError,
         UnicodeDecodeError,
         json.JSONDecodeError,
+        OverflowError,
+        RecursionError,
     ) as exc:
         raise LegacySessionStateError("Malformed legacy session state") from exc
 

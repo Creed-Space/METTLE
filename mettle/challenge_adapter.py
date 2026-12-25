@@ -1833,7 +1833,9 @@ def _evaluate_inverse_turing(
     if "mutual_verification" in answers:
         a = answers["mutual_verification"]
         generated = a.get("generated_challenge")
-        has_challenge = isinstance(generated, str) and bool(generated.strip())
+        has_challenge = bool(
+            generated.strip() if isinstance(generated, str) else generated
+        )
         expected = str(
             server.get("mutual_verification", {}).get("expected_solution", "")
         )
@@ -2226,6 +2228,10 @@ def _evaluate_novel_round(
 
 def _same_value(submitted: Any, expected: Any) -> bool:
     """Compare JSON values. Python alone would accept true for 1."""
+    if isinstance(submitted, list) and isinstance(expected, list):
+        return len(submitted) == len(expected) and all(
+            map(_same_value, submitted, expected)
+        )
     return submitted == expected and isinstance(submitted, bool) == isinstance(
         expected, bool
     )

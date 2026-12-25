@@ -19,6 +19,7 @@ from mettle.legacy_session_store import (
     LegacySessionStore,
     _LOCKED_SAVE_SCRIPT,
     _LOCK_RENEW_SCRIPT,
+    _deserialize,
 )
 from mettle.models import Challenge, ChallengeType, Difficulty, MettleSession
 from scripts.testing.solver import solve_challenge
@@ -503,3 +504,13 @@ def test_redis_failure_after_badge_commit_recovers_the_same_credential(
     assert result.status_code == 200
     assert result.json()["badge"] == persisted_badge["token"]
     assert badge_generations == 1
+
+
+@pytest.mark.parametrize(
+    "stored",
+    ['{"schema_version": 1, "issued_at": 1' + "0" * 400 + "}", "[" * 200_000],
+    ids=["time too large", "nested too deeply"],
+)
+def test_unreadable_stored_session_is_a_state_error(stored: str) -> None:
+    with pytest.raises(LegacySessionStateError):
+        _deserialize(stored)
