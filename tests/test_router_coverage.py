@@ -392,6 +392,33 @@ class TestSubmitRoundGenericException:
 # ---------------------------------------------------------------------------
 
 
+def test_legacy_attempt_requires_restart_only_for_its_owner(
+    fake_redis: FakeRedis,
+) -> None:
+    owner = TestClient(_build_app(_make_mock_user(), fake_redis))
+    other = TestClient(_build_app(_make_mock_user("other"), fake_redis))
+    root = "/api/mettle/sessions"
+    created = owner.post(root, json={"suites": ["native", "novel-reasoning"]})
+    assert created.status_code == 201
+    sid = created.json()["session_id"]
+    url = f"{root}/{sid}"
+    key = f"mettle:session:{sid}"
+    old = json.loads(fake_redis._store[key])
+    old.pop("suite_policy_version")
+    fake_redis._store[key] = json.dumps(old)
+    for route in ("", "/rounds/1/feedback", "/result"):
+        assert other.get(url + route).status_code == 403
+        assert owner.get(url + route).status_code == 410
+    for route, body in (
+        ("/verify", {"suite": "native", "answers": {}}),
+        ("/rounds/1/answer", {"answers": {}}),
+    ):
+        assert other.post(url + route, json=body).status_code == 403
+        assert owner.post(url + route, json=body).status_code == 410
+    assert json.loads(fake_redis._store[key]) == old
+    assert owner.delete(url).status_code == 204
+
+
 class TestGetSessionResultVCPAttestation:
     """Covers lines 359-382 of router.py - the VCP attestation branch."""
 

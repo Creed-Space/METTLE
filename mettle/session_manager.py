@@ -88,6 +88,10 @@ class SessionForbiddenError(PermissionError):
     """Raised when a caller attempts to access a session owned by another user."""
 
 
+class SessionPolicyError(ValueError):
+    """An unfinished session cannot be scored by this issuer version."""
+
+
 class SessionBusyError(ValueError):
     """Raised when another request currently holds the session's transition lock."""
 
@@ -1533,7 +1537,7 @@ class SessionManager:
         self, session: dict[str, Any], received_at: float
     ) -> None:
         if session.get("suite_policy_version") != SUITE_POLICY_VERSION:
-            raise ValueError("Scoring policy changed. Start a new session.")
+            raise SessionPolicyError("Scoring policy changed. Start a new session.")
         if received_at < session.get("action_issued_at", session["start_time"]):
             raise ValueError("Answer received before challenge issuance")
         await self._enforce_time_budget(session, received_at)

@@ -66,7 +66,7 @@ code, pre, kbd, .badge, .challenge-prompt, #practice-prompt strong, #answer-inpu
 .nowrap { white-space: nowrap; }
 a { color: var(--accent-bright); text-decoration: none; transition: color 0.15s ease; }
 a:hover { color: var(--accent-soft); }
-.section-description a, .spec-dl a { text-decoration: underline; text-underline-offset: 0.18em; }
+.section-description a, .spec-dl a, .curve-criteria a { text-decoration: underline; text-underline-offset: 0.18em; }
 main, main :is(a, button, input, summary, pre, [tabindex]) { scroll-margin-top: 76px; }
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 3px; }
 /* Scripts and the skip link move focus here to set the reading position; there is nothing to operate. */

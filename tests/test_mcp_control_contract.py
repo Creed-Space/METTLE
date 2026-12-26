@@ -808,3 +808,59 @@ async def test_stale_post_commit_refresh_cannot_suggest_repeating_accepted_work(
     assert envelope["receipt"]["accepted"]
     assert "snapshot" not in envelope
     assert [a["operation"] for a in envelope["actions"]] == ["mettle_get_session"]
+
+
+@pytest.mark.parametrize(
+    ("operation", "arguments", "quick"),
+    [
+        ("mettle_answer_challenge", {"challenge_id": "mtl_1", "answer": "4"}, True),
+        ("mettle_get_session", {}, True),
+        ("mettle_get_result", {}, True),
+        ("mettle_get_session", {}, False),
+        ("mettle_verify_suite", {"suite": "native", "answers": {}}, False),
+        ("mettle_submit_round", {"round_num": 1, "answers": {}}, False),
+        ("mettle_get_v2_result", {"include_vcp": True}, False),
+    ],
+)
+async def test_gone_session_only_offers_restart_for_the_original_profile(
+    operation, arguments, quick
+):
+    if quick:
+        mcp_server._remember_session_token("ses_old", "held")
+
+    async def gone(*args, **kwargs):
+        mcp_server._session_tokens.clear()
+        raise _http_status_error(410)
+
+    with patch.object(mcp_server, "api_call", gone):
+        response = await mcp_server.call_tool(
+            operation, {"session_id": "ses_old", **arguments}
+        )
+    envelope = _assert_valid(response)
+    assert envelope["outcome"] == "rejected"
+    assert envelope["error"]["http_status"] == 410
+    assert envelope["error"]["retry"] == "start_new_resource"
+    (restart,) = envelope["actions"]
+    assert restart["operation"] == (
+        "mettle_start_session" if quick else "mettle_start_v2_session"
+    )
+    assert restart["mutation"] and not restart["idempotent"]
+    assert "ses_old" not in json.dumps(envelope)
+
+
+async def test_gone_legacy_refresh_keeps_receipt_without_offering_another_read():
+    calls = AsyncMock(
+        side_effect=[
+            {"suite": "native", "score": 0.5, "passed": False},
+            _http_status_error(410),
+        ]
+    )
+    with patch.object(mcp_server, "api_call", calls):
+        response = await mcp_server.call_tool(
+            "mettle_verify_suite",
+            {"session_id": "ses_old", "suite": "native", "answers": {}},
+        )
+    envelope = _assert_valid(response)
+    assert envelope["outcome"] == "succeeded"
+    assert envelope["receipt"]["accepted"]
+    assert [a["operation"] for a in envelope["actions"]] == ["mettle_start_v2_session"]

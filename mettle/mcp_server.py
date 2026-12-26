@@ -45,6 +45,7 @@ from mettle.mcp_contract import (
     ToolResponse,
     UpstreamResponseError,
     authenticated_refresh,
+    authenticated_restart,
     failure,
     normalize_status,
     receipt,
@@ -585,13 +586,17 @@ async def _submission_state(
                 "Status does not yet reflect the accepted submission"
             )
         return snapshot, session_actions(snapshot)
-    except Exception:
+    except Exception as exc:
         # A failed read cannot undo an accepted submission. Never ask to resend.
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 410:
+            return None, [authenticated_restart()]
         return None, [authenticated_refresh(session_id)]
 
 
 async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
     """Handle one tool call with compatibility text and control-v1 content."""
+    # Keep the profile used for the request even if its capability expires in flight.
+    profile: str | None = None
     try:
         if name == "mettle_start_session":
             data = await api_call(
@@ -934,9 +939,6 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
         safe_sid = (
             raw_sid if isinstance(raw_sid, str) and _ID_RE.fullmatch(raw_sid) else None
         )
-        profile = None
-        if name == "mettle_get_session" and safe_sid:
-            profile = _session_profile(arguments, safe_sid)
         return failure(
             name,
             exc,

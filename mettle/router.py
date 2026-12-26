@@ -40,6 +40,7 @@ from mettle.api_models import (
     RoundAnswerRequest,
     RoundFeedbackResponse,
     SessionResultResponse,
+    SessionStatus,
     SessionStatusResponse,
     SuiteInfoResponse,
     VerifyRequest,
@@ -60,6 +61,7 @@ from mettle.session_manager import (
     SessionForbiddenError,
     SessionManager,
     SessionNotFoundError,
+    SessionPolicyError,
     SessionRateLimitError,
     public_status,
     session_deadline,
@@ -134,12 +136,29 @@ _AUTH_ERRORS = {401: "API key missing or invalid"}
 _SESSION_ERRORS = _AUTH_ERRORS | {
     403: "The session belongs to another API key",
     404: "Session not found or expired",
+    410: "An unfinished session uses an incompatible policy. Start a new session.",
     503: "Session storage is temporarily unavailable",
 }
 _SUBMISSION_ERRORS = _SESSION_ERRORS | {
     400: "The session, suite, round or answer cannot be accepted in its current state",
     409: "Another request for this session is still being processed",
 }
+
+
+def _require_compatible_attempt(session: dict[str, Any]) -> None:
+    """Check after ownership, preserving terminal results and cancellation."""
+    if (
+        session["status"]
+        in (
+            SessionStatus.CREATED,
+            SessionStatus.CHALLENGES_GENERATED,
+            SessionStatus.IN_PROGRESS,
+        )
+        and session.get("suite_policy_version") != SUITE_POLICY_VERSION
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE, detail=_SESSION_ERRORS[410]
+        )
 
 
 def _session_busy(resource: str = "session") -> HTTPException:
@@ -324,6 +343,7 @@ async def get_session_status(
         )
 
     session = await mgr.settle_time_budget(session)
+    _require_compatible_attempt(session)
     return SessionStatusResponse.model_validate(
         public_status(
             session,
@@ -437,6 +457,10 @@ async def verify_single_shot(
         ) from e
     except SessionBusyError as e:
         raise _session_busy() from e
+    except SessionPolicyError as e:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE, detail=_SESSION_ERRORS[410]
+        ) from e
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
@@ -512,6 +536,10 @@ async def submit_round_answer(
         ) from e
     except SessionBusyError as e:
         raise _session_busy() from e
+    except SessionPolicyError as e:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE, detail=_SESSION_ERRORS[410]
+        ) from e
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
@@ -557,6 +585,7 @@ async def get_round_feedback(
         )
 
     session = await mgr.settle_time_budget(session)
+    _require_compatible_attempt(session)
     feedback = await mgr.get_round_feedback(session_id, round_num, session=session)
     if feedback is None:
         raise HTTPException(
@@ -657,6 +686,7 @@ async def get_session_result(
         )
 
     session = await mgr.settle_time_budget(session)
+    _require_compatible_attempt(session)
     result = await mgr.get_result(session_id, session=session)
     if result is None:
         raise HTTPException(

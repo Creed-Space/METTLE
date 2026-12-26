@@ -16,7 +16,7 @@ import database
 import main
 from mettle.legacy_session_store import LegacySessionStore
 from mettle.protocol import SUITE_POLICY_VERSION
-from mettle.quick_session import elapsed_ms, restore_terminal
+from mettle.quick_session import elapsed_ms, issue_prompt, restore_terminal
 from scripts.testing.solver import solve_challenge
 from tests.test_legacy_session_store import FakeRedis, _session_key
 
@@ -168,6 +168,22 @@ def test_microsecond_cutoff(offset, expected):
     assert elapsed_ms(start, start + offset / 1_000_000) == expected
 
 
+@pytest.mark.parametrize("ms", [125, 400])
+def test_issue_and_receipt_use_the_same_microsecond_precision(ms, monkeypatch):
+    session = main.MettleSession(
+        session_id="synthetic",
+        entity_id=None,
+        difficulty=main.Difficulty.BASIC,
+        challenges=main.generate_challenge_set(main.Difficulty.BASIC),
+        access_token_hash="unused",
+    )
+    raw = 1_798_000_000.0000014
+    monkeypatch.setattr(time, "time", lambda: raw)
+    issued = issue_prompt(session)
+    assert elapsed_ms(issued, raw + ms / 1000) == ms
+    assert elapsed_ms(issued, raw + ms / 1000 + 0.000001) == ms + 1
+
+
 async def test_clock_excludes_sql_writes_and_grading_waits(backing, monkeypatch):
     clock = time.time()
     monkeypatch.setattr(time, "time", lambda: clock)
@@ -224,6 +240,7 @@ async def test_legacy_in_flight_policy_requires_restart(monkeypatch):
         client.values[key] = json.dumps(record)
         reply = await http.post("/api/session/answer", json=_body(sid, prompt))
         assert reply.status_code == 410
+        assert reply.json()["code"] == "session_gone"
         assert "policy changed" in reply.json()["detail"]
         assert json.loads(client.values[key]) == record
 

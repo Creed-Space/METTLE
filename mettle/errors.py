@@ -14,6 +14,7 @@ ERROR_CODES_BY_STATUS = {
     404: "not_found",
     405: "method_not_allowed",
     409: "conflict",
+    410: "session_gone",
     413: "request_too_large",
     422: "validation_error",
     429: "rate_limited",

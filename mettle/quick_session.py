@@ -37,16 +37,18 @@ def issue_prompt(session: MettleSession) -> float:
     """Arm only the prompt being disclosed. Session expiry remains independent."""
     challenge = session.challenges[len(session.results)]
     lifetime = challenge.expires_at - challenge.issued_at
-    challenge.issued_at = datetime.fromtimestamp(time.time(), timezone.utc)
+    started = time.time()
+    challenge.issued_at = datetime.fromtimestamp(started, timezone.utc)
     challenge.expires_at = challenge.issued_at + lifetime
     session.opened = True
-    return challenge.issued_at.timestamp()
+    return started
 
 
 def elapsed_ms(start: float, end: float) -> int:
-    # Compare integer microseconds to avoid a float rounding a boundary up.
+    # Subtract the original clock readings before rounding. Converting just
+    # one endpoint to a datetime first can add a microsecond at the cutoff.
     # Round partial milliseconds up so 400.001 ms never passes a 400 ms limit.
-    delta = round(end * 1_000_000) - round(start * 1_000_000)
+    delta = round((end - start) * 1_000_000)
     return (delta + 999) // 1000 if delta >= 0 else -1
 
 

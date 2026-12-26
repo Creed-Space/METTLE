@@ -225,6 +225,11 @@ _HTTP_ERRORS: dict[int, tuple[str, str, str]] = {
         "The resource state conflicts with this operation.",
         "refresh_then_retry",
     ),
+    410: (
+        "session_gone",
+        "This session can no longer continue. Start a new session.",
+        "start_new_resource",
+    ),
     413: (
         "request_too_large",
         "The submission is larger than the session authority accepts. Send a smaller one.",
@@ -315,6 +320,15 @@ def _infer_profile(operation: str, profile: str | None) -> str | None:
     return None
 
 
+def authenticated_restart() -> dict[str, Any]:
+    return action(
+        "mettle_start_v2_session",
+        "Start a new authenticated session",
+        mutation=True,
+        idempotent=False,
+    )
+
+
 def _recovery_actions(
     operation: str,
     retry: str,
@@ -346,14 +360,7 @@ def _recovery_actions(
                 )
             ]
         if resolved_profile == "authenticated":
-            return [
-                action(
-                    "mettle_start_v2_session",
-                    "Start a new authenticated session",
-                    mutation=True,
-                    idempotent=False,
-                )
-            ]
+            return [authenticated_restart()]
     if retry == "refresh_then_retry" and session_id and resolved_profile:
         return [
             action(
