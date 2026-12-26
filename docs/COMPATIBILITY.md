@@ -11,15 +11,17 @@ contract is the same signed fixture corpus used by Python.
 
 ## Credential fixtures
 
-`fixtures/credentials/v1.json` contains seven deterministic, public cases:
+`fixtures/credentials/v1.json` contains nine deterministic public cases.
 
-1. valid Bronze credential;
-2. valid Unicode metadata;
-3. signed metadata tampering;
-4. expiry at the exclusive boundary;
-5. an explicit unsupported suite policy;
-6. a Presence credential offered without a live holder presentation;
+1. valid Bronze credential.
+2. valid Unicode metadata.
+3. signed metadata tampering.
+4. expiry at the exclusive boundary.
+5. an explicit unsupported suite policy.
+6. a Presence credential offered without a live holder presentation.
 7. a valid credential whose status receipt says it was revoked.
+8. an unexpired synthetic 2026-12-26 credential with good status.
+9. the same proposed-policy credential at expiry.
 
 The deterministic fixture private seed exists only inside the generator and is
 labeled test-only. It must never be configured as an issuer key.
@@ -35,6 +37,27 @@ cargo run --manifest-path examples/Cargo.toml --locked
 CI runs the same three commands. The Rust dependencies are pinned in
 `examples/Cargo.toml` and `examples/Cargo.lock`. The repository does not commit
 Cargo build output.
+
+## Unpublished policy transition
+
+Version 0.5.13 issues under `2026-08-14`. The offline
+[candidate](POLICY_2026-12-26.md) uses schema `1.1` and policy
+`2026-12-26`. Update verifier allowlists before switching issuers. The
+0.5.12 verifier recognizes only `2026-08-14`. Candidate consumers retain
+that policy through the longest signed lifetime plus rotation overlap.
+This window extends neither expiry nor trust in revoked keys. Preserve
+the original policy on each receipt. Restart unfinished old attempts
+instead of scoring them under a new policy.
+
+Quick sessions add `remaining_ms` for the open prompt. Authenticated
+sessions report `server_time` and `deadline_at` separately from
+`expires_at`. Use the committed session snapshot after an authenticated
+mutation. If an older server omits it, refresh status before suggesting
+another action. Suite 10 clients must read each round's answer format.
+The live service uses cumulative sequence outputs. The offline proposal
+requests two sequence outputs per round and reports net
+gain and final accuracy separately from elapsed time. Historical weighted
+curve scores and signature bands retain their original meaning.
 
 ## OpenAPI
 

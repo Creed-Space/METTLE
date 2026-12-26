@@ -288,6 +288,12 @@ class VerifyRequest(BaseModel):
 class CreateSessionResponse(BaseModel):
     """Response after creating an authenticated screening session."""
 
+    suite_policy_version: str | None = None
+    server_time: datetime | None = None
+    deadline_at: datetime | None = Field(
+        default=None,
+        description="Inclusive session submission cutoff, separate from storage expiry",
+    )
     session_id: str
     created_at: datetime
     expires_at: datetime
@@ -312,6 +318,7 @@ class RoundFeedbackResponse(BaseModel):
     )
     presence: PresenceState | None = None
     next_challenge: dict[str, Any] | None = None
+    snapshot: SessionStatusResponse | None = None
 
 
 class VerifyResponse(BaseModel):
@@ -323,6 +330,7 @@ class VerifyResponse(BaseModel):
     details: dict[str, Any]
     presence: PresenceState | None = None
     next_challenge: dict[str, Any] | None = None
+    snapshot: SessionStatusResponse | None = None
 
 
 class PresentationChallengeRequest(BaseModel):
@@ -458,6 +466,7 @@ class GovernanceAttestation(BaseModel):
 class SessionResultResponse(BaseModel):
     """Final results for a completed session."""
 
+    suite_policy_version: str | None = None
     session_id: str
     status: str
     suites_completed: list[str]
@@ -520,6 +529,12 @@ class SuiteInfoResponse(BaseModel):
 class SessionStatusResponse(BaseModel):
     """Current status of an authenticated screening session."""
 
+    suite_policy_version: str | None = None
+    server_time: datetime | None = None
+    deadline_at: datetime | None = Field(
+        default=None,
+        description="Inclusive session submission cutoff, separate from storage expiry",
+    )
     session_id: str
     status: SessionStatus
     suites: list[str]

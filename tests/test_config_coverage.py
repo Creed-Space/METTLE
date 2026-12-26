@@ -406,7 +406,7 @@ def test_release_requires_reproducibility_before_publication() -> None:
     assert 'python-version: "3.13.14"' in release
     assert "--min-linux-builders 2 --require-macos" in release
     assert "name: Prepare exact release bundle" in release
-    assert "needs: [validate-candidate, reproducibility, render-drift]" in release
+    assert "needs: [validate-candidate, reproducibility]" in release
     assert "Validate Official MCP Registry manifest before publication" in release
     assert "/tmp/mcp-publisher validate" in release
     assert release.index("/tmp/mcp-publisher validate") < release.index("publish-pypi:")
@@ -420,8 +420,9 @@ def test_release_requires_reproducibility_before_publication() -> None:
     assert "scripts/build_distribution_receipt.py" in release
     assert "name: Publish complete GitHub Release" in release
     assert "needs: [prepare-release, verify-and-publish-registry]" in release
-    assert "name: Render configuration drift gate" in release
-    assert "scripts/check_render_drift.py" in release
+    assert "render" not in release.lower()
+    assert release.index("--prepare-evidence") < release.index("publish-pypi:")
+    assert "--require-evidence" in release
 
 
 def test_github_release_recovery_is_exact_and_cannot_republish_packages() -> None:
@@ -441,24 +442,26 @@ def test_github_release_recovery_is_exact_and_cannot_republish_packages() -> Non
     assert "gh release create" in recovery
     assert "gh-action-pypi-publish" not in recovery
     assert "mcp-publisher publish" not in recovery
+    assert "ASSURANCE-INDEX.json" in recovery
+    assert "--require-evidence" in recovery
+    assert "render" not in recovery.lower()
     assert "load_protocol_versions" in manifest_builder
     assert "from mettle.protocol import" not in manifest_builder
 
 
-def test_render_drift_gate_is_read_only_and_scheduled() -> None:
-    """Provider configuration has an exact, recurring, secret-safe check."""
+def test_render_drift_is_retired_and_historical_checker_is_read_only() -> None:
+    """No scheduled or manual workflow targets the retired provider."""
     root = Path(__file__).parent.parent
-    workflow = (root / ".github/workflows/render-drift.yml").read_text()
+    workflows = root / ".github/workflows"
+    assert not (workflows / "render-drift.yml").exists()
+    for path in workflows.glob("*.y*ml"):
+        assert "RENDER_API_TOKEN" not in path.read_text()
     contract = (root / "deploy/render-production.json").read_text()
     checker = (root / "scripts/check_render_drift.py").read_text()
 
-    assert 'cron: "17 5 * * *"' in workflow
-    assert "--token-stdin" in workflow
-    assert "RENDER_API_TOKEN" in workflow
     assert '"srv-d5ujjr7pm1nc73bu5k3g"' in contract
     assert '"retired_services"' in contract
     assert '"mettle-holder-staging"' in contract
-    assert "RENDER_SECRET_FINGERPRINTS" in workflow
     assert "urllib.request.Request" in checker
     for mutating_method in ('method="POST"', 'method="PUT"', 'method="PATCH"'):
         assert mutating_method not in checker

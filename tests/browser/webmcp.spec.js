@@ -109,3 +109,30 @@ test('a server failure never advises repeating a call that may have been applied
   reply = await call(page, 'mettle_answer_challenge', answer);
   expect(JSON.parse(reply.text)).toEqual({ error: 'Failed to submit answer: Challenge not found' });
 });
+
+test('check_session recovers a lost reply with the page token and no repeated send', async ({ page }) => {
+  await page.goto('/test');
+  const start = JSON.parse((await call(page, 'mettle_start_verification', { difficulty: 'basic' })).text);
+  const input = { session_id: start.session_id, check_session: true };
+  let sends = 0;
+  let token;
+  await page.route('**/api/session/answer', async route => {
+    token = route.request().headers()['x-session-token'];
+    sends++;
+    expect((await route.fetch()).ok()).toBe(true);
+    await route.abort();
+  });
+  const lost = await call(page, 'mettle_answer_challenge', {
+    session_id: start.session_id, challenge_id: start.current_challenge.id, answer: 'unknown',
+  });
+  expect(lost.text).toContain('check_session');
+  const recovered = await call(page, 'mettle_get_result', input);
+  expect(recovered.isError).toBe(false);
+  expect(recovered.text).not.toContain(token);
+  const data = JSON.parse(recovered.text);
+  expect(data.completed_challenges).toBe(1);
+  expect(data.current_challenge.id).not.toBe(start.current_challenge.id);
+  expect(data.remaining_ms).toBeGreaterThanOrEqual(0);
+  expect(data.remaining_ms).toBeLessThanOrEqual(data.current_challenge.time_limit_ms);
+  expect(sends).toBe(1);
+});

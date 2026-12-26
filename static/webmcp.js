@@ -86,7 +86,10 @@
       if (!response.ok) {
         var detail = formatErrorDetail(data || { detail: response.statusText }, response.status);
         // A server can fail after it has saved the change.
-        throw response.status >= 500 ? unsettled(detail) : new Error(detail);
+        var failure = response.status >= 500 || response.status === 409 || response.status === 408
+          ? unsettled(detail) : new Error(detail);
+        failure.status = response.status;
+        throw failure;
       }
       return data;
     } finally {
@@ -107,6 +110,7 @@
 
   function getJSON(path, sessionToken) {
     return requestJSON(path, {
+      cache: 'no-store',
       headers: sessionToken ? { 'X-Session-Token': sessionToken } : {}
     });
   }
@@ -163,7 +167,7 @@
     // Tool 1: Start a quick screening session (the tool name is a stable contract)
     {
       name: 'mettle_start_verification',
-      description: 'Start a quick METTLE screening session on this page: a short run of timed challenges that the server scores against a pass threshold. Returns the first challenge. Answer each challenge yourself with mettle_answer_challenge; the server times each one from the moment it is issued against its time_limit_ms, and there is no automatic solver. The session token stays with this page and is never shown to you. You may stop at any point by not answering; an unfinished session expires on its own. The result measures performance in this session only; mettle_get_result states what a pass does not establish.',
+      description: 'Start a quick METTLE screening session on this page: a short run of timed challenges that the server scores against a pass threshold. Returns the first challenge. Answer each challenge yourself with mettle_answer_challenge; the server times each one from the moment it is issued against its time_limit_ms, including network delay. remaining_ms is an approximate snapshot and there is no automatic solver. The session token stays with this page and is never shown to you. You may stop at any point by not answering; an unfinished session expires on its own. The result measures performance in this session only; mettle_get_result states what a pass does not establish.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -205,6 +209,7 @@
 
           if (data.current_challenge) {
             result.current_challenge = sanitizeChallenge(data.current_challenge);
+            result.remaining_ms = data.remaining_ms;
           }
 
           return textResult(result);
@@ -262,6 +267,9 @@
 
           var result = {};
 
+          if (!data || !data.result || (data.session_complete !== true && !data.next_challenge)) {
+            throw unsettled('METTLE returned an incomplete answer response');
+          }
           if (data.result) {
             result.result = {
               passed: data.result.passed,
@@ -272,6 +280,7 @@
 
           if (data.next_challenge) {
             result.next_challenge = sanitizeChallenge(data.next_challenge);
+            result.remaining_ms = data.remaining_ms;
           }
 
           if (typeof data.challenges_remaining !== 'undefined') {
@@ -285,7 +294,7 @@
           return textResult(result);
         } catch (err) {
           return mutationError('Failed to submit answer', err,
-            'The answer may already be recorded, so do not send it again. Start a new session with mettle_start_verification.');
+            'The answer may already be recorded, so do not send it again. Call mettle_get_result with check_session set to true to check which challenge is outstanding.');
         }
       }
     },
@@ -293,13 +302,17 @@
     // Tool 3: Get session result
     {
       name: 'mettle_get_result',
-      description: 'Get the result of a completed METTLE quick session. Call after mettle_answer_challenge reports session_complete: true; reads are repeatable while the page holds the session token. Returns whether the session met the timed-challenge pass threshold (verified), the pass rate, the tier, and a signed, time-limited badge if one was issued. badge is null when none was issued, and a tier without a badge is not a credential. The result measures performance in this session only. It does not establish identity, non-human substrate, consciousness, autonomy, safety, governance, personhood, moral status, or operator trustworthiness, and it must never be used alone to admit a counterparty, grant privileges, or make another high-impact decision. A fail is evidence about one session, not proof that the respondent lacks any property. To contest systematic false rejection, use https://github.com/Creed-Space/METTLE/issues/new?template=protocol-appeal.yml; issues are public, so include no tokens, badges, or challenge answers.',
+      description: 'Get the result of a completed METTLE quick session. After an uncertain answer, set check_session to true to recover the current challenge or final result without submitting anything. Call after mettle_answer_challenge reports session_complete: true; reads are repeatable while the page holds the session token. Returns whether the session met the timed-challenge pass threshold (verified), the pass rate, the tier, and a signed, time-limited badge if one was issued. badge is null when none was issued, and a tier without a badge is not a credential. The result measures performance in this session only. It does not establish identity, non-human substrate, consciousness, autonomy, safety, governance, personhood, moral status, or operator trustworthiness, and it must never be used alone to admit a counterparty, grant privileges, or make another high-impact decision. A fail is evidence about one session, not proof that the respondent lacks any property. To contest systematic false rejection, use https://github.com/Creed-Space/METTLE/issues/new?template=protocol-appeal.yml; issues are public, so include no tokens, badges, or challenge answers.',
       inputSchema: {
         type: 'object',
         properties: {
           session_id: {
             type: 'string',
             description: 'The session ID from mettle_start_verification'
+          },
+          check_session: {
+            type: 'boolean',
+            description: 'Check session status first. Compare current_challenge.id with the last submitted ID. The same ID means the server still awaits that answer. A different ID means it advanced. The clock keeps running.'
           },
         },
         required: ['session_id']
@@ -312,9 +325,24 @@
 
         try {
           var data = await getJSON(
-            '/api/session/' + encodeURIComponent(params.session_id) + '/result',
+            '/api/session/' + encodeURIComponent(params.session_id) + (params.check_session ? '' : '/result'),
             sessionTokenFor(params.session_id)
           );
+          if (params.check_session) {
+            if (data.status === 'in_progress' && data.current_challenge) {
+              return textResult({
+                status: data.status,
+                completed_challenges: data.completed_challenges,
+                total_challenges: data.total_challenges,
+                remaining_ms: data.remaining_ms,
+                current_challenge: sanitizeChallenge(data.current_challenge)
+              });
+            }
+            if (data.status !== 'completed' || !data.result) {
+              return errorResult('Status unavailable. Check the session again before answering.');
+            }
+            data = data.result;
+          }
 
           var result = {
             verified: !!data.verified,
@@ -329,6 +357,13 @@
 
           return textResult(result);
         } catch (err) {
+          if (params.check_session && [401, 403, 404, 410].includes(err.status)) {
+            sessionTokens.delete(params.session_id);
+            return errorResult('Session expired or unavailable. Start a new session with mettle_start_verification.');
+          }
+          if (params.check_session && (err.unsettled || err.status === 429)) {
+            return errorResult('Answer pending. Wait, then call mettle_get_result with check_session set to true. Do not resubmit.');
+          }
           return errorResult('Failed to get result: ' + err.message);
         }
       }

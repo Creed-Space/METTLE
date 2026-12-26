@@ -150,7 +150,7 @@ exact-current preflight and explicit active scope.
 | Tool or route | Generated or checked schemas, README, skill, static guidance, server card, wiki, compatibility and deprecation docs |
 | Credential field or algorithm | Protocol version, transparency, VCP, Presence, compatibility fixtures, assurance, security, release notes |
 | Auth, secret, storage, or retention | Architecture, security, privacy, errors, idempotency, runbooks, assurance |
-| Deployment or release authority | Architecture, release checklist, runbooks, workflows, Render docs, assurance evidence class |
+| Deployment or release authority | Architecture, release checklist, runbooks, workflows, Hetzner configuration, assurance evidence class |
 | Public claim or interpretation | README, website, video and captions, skill, assurance, suite docs, wiki, documentation consistency tests |
 | Target architecture or roadmap | Architecture, control contract, roadmap, CLAUDE, README links, historical-plan banners |
 

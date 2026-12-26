@@ -13,7 +13,7 @@ Usage:
 import httpx
 
 # Configuration
-METTLE_API = "https://mettle-api.onrender.com/api"
+METTLE_API = "https://mettle.sh/api"
 ENTITY_ID = "my-python-agent"
 
 
@@ -45,7 +45,8 @@ def verify_agent(entity_id: str, difficulty: str = "basic") -> dict:
             prompt = current_challenge["prompt"]
 
             print(f"\nChallenge {challenge_num}/{total}: {challenge_type}")
-            print(f"  Prompt: {prompt[:60]}...")
+            print(f"Time limit: {current_challenge['time_limit_ms']} ms")
+            print(prompt)
 
             # The example deliberately does not solve issuer challenges. Supply
             # the response produced by the Becoming Mind being verified.

@@ -316,11 +316,15 @@ def _simple_similarity(a: str, b: str) -> float:
 
 
 def verify_response(
-    challenge: Challenge, answer: object, response_time_ms: object
+    challenge: Challenge,
+    answer: object,
+    response_time_ms: object,
+    *,
+    received_at: datetime | None = None,
 ) -> VerificationResult:
     """Verify a response to a challenge."""
     # Check if challenge has expired
-    if datetime.now(timezone.utc) > challenge.expires_at:
+    if (received_at or datetime.now(timezone.utc)) > challenge.expires_at:
         return VerificationResult(
             challenge_id=challenge.id,
             challenge_type=challenge.type,

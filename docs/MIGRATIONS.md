@@ -1,9 +1,20 @@
 # Database migration policy
 
 METTLE database migrations are numbered and forward only. The application owns
-the expected schema head in `database.LATEST_SCHEMA_VERSION`. Startup applies
-missing versions transactionally; readiness fails when the database is
-unavailable or the recorded head differs from the candidate.
+the expected schema head in `database.LATEST_SCHEMA_VERSION`. Startup, readiness
+and the CLI validate the entire migration history and required tables and
+columns. Only an uninterrupted sequence starting at 1 and ending at a known
+version can be upgraded. Startup checks this before writing under the PostgreSQL
+advisory lock or SQLite immediate transaction, then applies the remaining
+versions in order. Empty stores, including empty legacy session tables, can
+initialize without a ledger. Populated METTLE tables require recorded history.
+
+Readiness requires the complete expected history. The CLI reports version 0
+when the database is empty or its version cannot be verified. Both modes exit
+nonzero if the database is not current after the requested operation. For an
+incomplete restore, verify the backup and recover data and history together.
+Never add or delete ledger entries to force an upgrade. A lost suffix can look
+like a legitimate older version, so confirm backup provenance before startup.
 
 Schema version 3 is a one-time security migration. It hashes every API-key row
 created under the plaintext schema, including values whose plaintext happens to
@@ -35,6 +46,16 @@ python3 scripts/check_migrations.py --apply
 
 Both commands read `METTLE_DATABASE_URL`, then emit only the database scheme and
 schema status. They never print credentials, host names, or the full DSN.
+
+## Isolated recovery trial
+
+Run `METTLE_ENVIRONMENT=test python3 scripts/testing/run_dual_store_trial.py`
+as an unprivileged user with the development dependencies, `pg_config`,
+PostgreSQL server binaries and `redis-server` available. It creates fresh
+stores on private Unix sockets under a temporary directory, removes the
+application connection variables, runs the quick recovery, quota and
+migration regressions, and shuts both stores down. The CI job uses
+`--ci-redis` only with its disposable Redis service on loopback database 13.
 
 ## Upgrade and rollback contract
 

@@ -44,6 +44,8 @@ from mettle.mcp_contract import (
     MissingApiKeyError,
     ToolResponse,
     UpstreamResponseError,
+    authenticated_refresh,
+    authenticated_restart,
     failure,
     normalize_status,
     receipt,
@@ -514,9 +516,12 @@ def _quick_snapshot(
     *,
     status: object,
     current_challenge: dict[str, Any] | None = None,
+    remaining_ms: int | None = None,
     **facts: Any,
 ) -> dict[str, Any]:
     control_status = normalize_status(status)
+    if current_challenge is not None and remaining_ms is not None:
+        facts["remaining_ms"] = remaining_ms
     return {
         "session_id": session_id,
         "profile": "quick",
@@ -525,6 +530,12 @@ def _quick_snapshot(
         "current_challenge": current_challenge,
         **facts,
     }
+
+
+def _quick_time_text(snapshot: dict[str, Any]) -> str:
+    if "remaining_ms" not in snapshot:
+        return ""
+    return f"\nTime remaining at server dispatch: {snapshot['remaining_ms']}ms"
 
 
 def _authenticated_snapshot(
@@ -537,6 +548,9 @@ def _authenticated_snapshot(
         "status": control_status,
         "terminal": control_status in {"completed", "expired", "cancelled"},
         "suites": list(data.get("suites", [])),
+        "suite_policy_version": data.get("suite_policy_version"),
+        "server_time": data.get("server_time"),
+        "deadline_at": data.get("deadline_at"),
         "suites_completed": list(data.get("suites_completed", [])),
         "current_round": data.get("current_round"),
         "created_at": data.get("created_at"),
@@ -552,8 +566,37 @@ async def _authenticated_status(session_id: str) -> dict[str, Any]:
     return await api_call(f"/mettle/sessions/{session_id}", auth=True)
 
 
+async def _submission_state(
+    session_id: str, data: dict[str, Any], *, suite: str, round_num: int | None = None
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """Use committed state, or refresh once after a legacy server accepted the POST."""
+    try:
+        state = data.get("snapshot")
+        if state is None:
+            state = await _authenticated_status(session_id)
+        if state.get("session_id") != session_id or not state.get("status"):
+            raise UpstreamResponseError("Missing or mismatched session status")
+        snapshot = _authenticated_snapshot(state, session_id)
+        if suite not in snapshot["suites_completed"] and (
+            round_num is None
+            or data.get("next_round_data") is None
+            or (snapshot["current_round"] or 0) < round_num
+        ):
+            raise UpstreamResponseError(
+                "Status does not yet reflect the accepted submission"
+            )
+        return snapshot, session_actions(snapshot)
+    except Exception as exc:
+        # A failed read cannot undo an accepted submission. Never ask to resend.
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 410:
+            return None, [authenticated_restart()]
+        return None, [authenticated_refresh(session_id)]
+
+
 async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
     """Handle one tool call with compatibility text and control-v1 content."""
+    # Keep the profile used for the request even if its capability expires in flight.
+    profile: str | None = None
     try:
         if name == "mettle_start_session":
             data = await api_call(
@@ -571,6 +614,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
                 session_id,
                 status="ready",
                 current_challenge=challenge,
+                remaining_ms=data.get("remaining_ms"),
                 difficulty=data["difficulty"],
                 total_challenges=data["total_challenges"],
                 completed_challenges=0,
@@ -589,7 +633,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
             }
             return success(
                 name,
-                text,
+                text + _quick_time_text(snapshot),
                 data=public_data,
                 snapshot=snapshot,
                 actions=session_actions(snapshot),
@@ -615,6 +659,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
                 session_id,
                 status="completed" if complete else "in_progress",
                 current_challenge=data.get("next_challenge"),
+                remaining_ms=data.get("remaining_ms"),
                 challenges_remaining=data.get("challenges_remaining", 0),
             )
             verdict = "PASSED" if result["passed"] else "FAILED"
@@ -631,7 +676,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
                 )
             return success(
                 name,
-                text,
+                text + _quick_time_text(snapshot),
                 data=data,
                 snapshot=snapshot,
                 actions=session_actions(snapshot),
@@ -727,26 +772,13 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
             session_id = _safe_id(_required(arguments, "session_id"), "session_id")
             suite = _safe_id(_required(arguments, "suite"), "suite")
             answers = _required(arguments, "answers")
-            status_data = await _authenticated_status(session_id)
             data = await api_call(
                 f"/mettle/sessions/{session_id}/verify",
                 "POST",
                 {"suite": suite, "answers": answers},
                 auth=True,
             )
-            completed = list(status_data.get("suites_completed", []))
-            if suite not in completed:
-                completed.append(suite)
-            status_data = {
-                **status_data,
-                "suites_completed": completed,
-                "status": (
-                    "completed"
-                    if set(completed) == set(status_data.get("suites", []))
-                    else "in_progress"
-                ),
-            }
-            snapshot = _authenticated_snapshot(status_data, session_id)
+            committed, actions = await _submission_state(session_id, data, suite=suite)
             verdict = "PASSED" if data.get("passed") else "FAILED"
             text = f"Suite '{data.get('suite')}': {verdict}\nScore: {data.get('score')}"
             if data.get("details"):
@@ -755,8 +787,8 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
                 name,
                 text,
                 data=data,
-                snapshot=snapshot,
-                actions=session_actions(snapshot),
+                snapshot=committed,
+                actions=actions,
                 mutation_receipt=receipt(name, session_id=session_id, suite=suite),
             )
 
@@ -814,6 +846,7 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
                     session_id,
                     status=data.get("status"),
                     current_challenge=data.get("current_challenge"),
+                    remaining_ms=data.get("remaining_ms"),
                     completed_challenges=data.get("completed_challenges"),
                     total_challenges=data.get("total_challenges"),
                 )
@@ -824,7 +857,8 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
                 raise ValueError("Invalid session profile")
             return success(
                 name,
-                f"Session {session_id}: {snapshot['status']}",
+                f"Session {session_id}: {snapshot['status']}"
+                + _quick_time_text(snapshot),
                 data=data,
                 snapshot=snapshot,
                 actions=session_actions(snapshot),
@@ -858,30 +892,15 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
             session_id = _safe_id(_required(arguments, "session_id"), "session_id")
             round_num = _round_number(_required(arguments, "round_num"))
             answers = _required(arguments, "answers")
-            status_data = await _authenticated_status(session_id)
             data = await api_call(
                 f"/mettle/sessions/{session_id}/rounds/{round_num}/answer",
                 "POST",
                 {"answers": answers},
                 auth=True,
             )
-            completed = list(status_data.get("suites_completed", []))
-            if (
-                data.get("next_round_data") is None
-                and "novel-reasoning" not in completed
-            ):
-                completed.append("novel-reasoning")
-            status_data = {
-                **status_data,
-                "current_round": round_num,
-                "suites_completed": completed,
-                "status": (
-                    "completed"
-                    if set(completed) == set(status_data.get("suites", []))
-                    else "in_progress"
-                ),
-            }
-            snapshot = _authenticated_snapshot(status_data, session_id)
+            committed, actions = await _submission_state(
+                session_id, data, suite="novel-reasoning", round_num=round_num
+            )
             text = (
                 f"Round {data.get('round_num')}: accuracy {data.get('accuracy')}\n"
                 f"Time remaining: {data.get('time_remaining_ms')}ms"
@@ -890,8 +909,8 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
                 name,
                 text,
                 data=data,
-                snapshot=snapshot,
-                actions=session_actions(snapshot),
+                snapshot=committed,
+                actions=actions,
                 mutation_receipt=receipt(
                     name, session_id=session_id, round_num=round_num
                 ),
@@ -920,9 +939,6 @@ async def call_tool(name: str, arguments: dict[str, Any]) -> ToolResponse:
         safe_sid = (
             raw_sid if isinstance(raw_sid, str) and _ID_RE.fullmatch(raw_sid) else None
         )
-        profile = None
-        if name == "mettle_get_session" and safe_sid:
-            profile = _session_profile(arguments, safe_sid)
         return failure(
             name,
             exc,

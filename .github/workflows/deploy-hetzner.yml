@@ -2,6 +2,11 @@ name: Deploy to Hetzner
 
 on:
   workflow_dispatch:
+    inputs:
+      reviewed_sha:
+        description: Full commit SHA approved for production
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -11,22 +16,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  identity:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require reviewed main commit
+        env:
+          REVIEWED_SHA: ${{ inputs.reviewed_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$REVIEWED_SHA" = "$GITHUB_SHA"
+
+  validate-candidate:
+    needs: identity
+    permissions:
+      contents: read
+      checks: write
+    uses: ./.github/workflows/ci.yml
+
   deploy:
+    needs: [identity, validate-candidate]
+    environment: production
     name: Deploy mettle-api to Hetzner
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Require main branch dispatch
-        run: |
-          set -euo pipefail
-          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            echo "::error::Hetzner deploy must run from refs/heads/main"
-            exit 1
-          fi
-
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.reviewed_sha }}
           fetch-depth: 1
           persist-credentials: false
 
@@ -36,6 +55,7 @@ jobs:
           HOST_KEY: ${{ secrets.HETZNER_APPS_HOST_KEY }}
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -n "$DEPLOY_KEY"
           test -n "$HOST_KEY"
           TMPDIR_SSH="$(mktemp -d)"
@@ -55,19 +75,32 @@ jobs:
       - name: Verify that both domains serve this commit
         run: |
           set -euo pipefail
+          : > observations.jsonl
           for host in mettle.sh mettle.is; do
-            served=""
-            for _ in $(seq 1 20); do
-              served="$(curl -fsS --max-time 10 "https://$host/api/health/ready" \
-                | jq -r '.source_revision // empty' || true)"
-              if [ "$served" = "$GITHUB_SHA" ]; then
+            for attempt in $(seq 1 20); do
+              if code="$(curl -fsS --max-time 10 -D headers -o ready.json -w "%{http_code}" "https://$host/api/health/ready")" && [ "$code" = 200 ] \
+                && jq -es --arg sha "$GITHUB_SHA" 'length == 1 and .[0].status == "ready" and .[0].source_revision == $sha' ready.json \
+                && awk -v sha="$GITHUB_SHA" 'tolower($1)=="x-mettle-source-revision:" {sub(/\r$/, "", $2); ok=($2==sha && NF==2); n++} END {exit !(ok && n==1)}' headers; then
                 break
+              fi
+              if [ "$attempt" = 20 ]; then
+                echo "::error::$host failed readiness or revision verification"
+                exit 1
               fi
               sleep 6
             done
-            if [ "$served" != "$GITHUB_SHA" ]; then
-              echo "::error::$host is not serving $GITHUB_SHA (got '${served:-no ready response}')"
-              exit 1
-            fi
-            echo "$host serves $served"
+            jq -c --arg host "$host" '{host:$host, source_revision, status, header_matches:true}' ready.json >> observations.jsonl
           done
+          jq -s --arg sha "$GITHUB_SHA" --arg time "$(date -u +%FT%TZ)" \
+            --arg workflow "$(sha256sum .github/workflows/deploy-hetzner.yml | cut -d' ' -f1)" \
+            --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" \
+            '{schema_version:1, source_sha:$sha, observed_at:$time, topology:"Hetzner Box 2 / mettle-api",
+              workflow_sha256:$workflow, run:$run, scope:"HTTPS readiness and revision only", observations:.}' \
+            observations.jsonl > HETZNER-DEPLOYMENT.json
+      - name: Append deployment observation
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: deployment-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: HETZNER-DEPLOYMENT.json
+          if-no-files-found: error
+          retention-days: 90

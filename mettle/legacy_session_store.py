@@ -47,7 +47,7 @@ _LOCKED_SAVE_SCRIPT = """
 if redis.call('GET', KEYS[2]) ~= ARGV[1] then
   return 0
 end
-if redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3], 'XX') then
+if redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL', 'XX') then
   return 1
 end
 return -1
@@ -158,9 +158,11 @@ class LegacySessionStore:
     async def save(self, record: LegacySessionRecord) -> None:
         """Replace a session only while it exists and its lock, if taken, is still held."""
         session_id = record.session.session_id
-        value, ttl = _serialize(record), _remaining_ttl(record.session)
+        value = _serialize(record)
         if self._lock_token is None:
-            saved = await self.redis.set(_key(session_id), value, ex=ttl, xx=True)
+            saved = await self.redis.set(
+                _key(session_id), value, ex=_remaining_ttl(record.session), xx=True
+            )
         else:
             outcome = await self.redis.eval(
                 _LOCKED_SAVE_SCRIPT,
@@ -169,7 +171,6 @@ class LegacySessionStore:
                 _lock_key(session_id),
                 self._lock_token,
                 value,
-                ttl,
             )
             if int(outcome) == 0:
                 raise LegacySessionStateError("Legacy session lock was lost")

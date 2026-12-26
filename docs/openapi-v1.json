@@ -451,6 +451,19 @@
             "title": "Created At",
             "type": "string"
           },
+          "deadline_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Inclusive session submission cutoff, separate from storage expiry",
+            "title": "Deadline At"
+          },
           "expires_at": {
             "format": "date-time",
             "title": "Expires At",
@@ -466,9 +479,32 @@
               }
             ]
           },
+          "server_time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Time"
+          },
           "session_id": {
             "title": "Session Id",
             "type": "string"
+          },
+          "suite_policy_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suite Policy Version"
           },
           "suites": {
             "items": {
@@ -1401,6 +1437,16 @@
             "title": "Round Num",
             "type": "integer"
           },
+          "snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionStatusResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "time_remaining_ms": {
             "title": "Time Remaining Ms",
             "type": "integer"
@@ -1494,6 +1540,17 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "suite_policy_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suite Policy Version"
           },
           "suites_completed": {
             "items": {
@@ -1592,6 +1649,19 @@
             ],
             "title": "Current Round"
           },
+          "deadline_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Inclusive session submission cutoff, separate from storage expiry",
+            "title": "Deadline At"
+          },
           "elapsed_ms": {
             "title": "Elapsed Ms",
             "type": "integer"
@@ -1611,12 +1681,35 @@
               }
             ]
           },
+          "server_time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Time"
+          },
           "session_id": {
             "title": "Session Id",
             "type": "string"
           },
           "status": {
             "$ref": "#/components/schemas/SessionStatus"
+          },
+          "suite_policy_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suite Policy Version"
           },
           "suites": {
             "items": {
@@ -1698,6 +1791,7 @@
           },
           "difficulty": "basic",
           "message": "METTLE screening started. 3 challenges to complete.",
+          "remaining_ms": 2499,
           "session_id": "ses_0123456789abcdef01234567",
           "session_token": "<keep secret; send as X-Session-Token>",
           "total_challenges": 3
@@ -1715,6 +1809,19 @@
             "description": "Status message",
             "title": "Message",
             "type": "string"
+          },
+          "remaining_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Server time left at dispatch. Transit time counts.",
+            "title": "Remaining Ms"
           },
           "session_id": {
             "description": "Unique session identifier",
@@ -1795,6 +1902,19 @@
               }
             ],
             "description": "Next challenge, or null if complete"
+          },
+          "remaining_ms": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Remaining time for the next prompt at dispatch",
+            "title": "Remaining Ms"
           },
           "result": {
             "$ref": "#/components/schemas/VerificationResult",
@@ -2003,6 +2123,16 @@
             "title": "Score",
             "type": "number"
           },
+          "snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionStatusResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "suite": {
             "title": "Suite",
             "type": "string"
@@ -2108,7 +2238,7 @@
       "url": "https://www.apache.org/licenses/LICENSE-2.0"
     },
     "title": "METTLE",
-    "version": "0.5.12"
+    "version": "0.5.13"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3038,7 +3168,7 @@
         ]
       },
       "get": {
-        "description": "Get current status of an authenticated screening session.\n\nA session whose time budget has run out reports `expired`, even if nothing\nhas been submitted since.",
+        "description": "Get current status of an authenticated screening session.\n\nA session whose time budget has run out reports `expired`, even if nothing\nhas been submitted since. Unfinished attempts from an incompatible policy\nalso report `expired`. Start a new session instead of resubmitting.",
         "operationId": "get_session_status_api_mettle_sessions__session_id__get",
         "parameters": [
           {
@@ -3206,6 +3336,16 @@
             },
             "description": "Session not found or expired"
           },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "An unfinished session uses an incompatible policy. Start a new session."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3339,6 +3479,16 @@
             },
             "description": "Another request for this session is still being processed"
           },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "An unfinished session uses an incompatible policy. Start a new session."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3443,6 +3593,16 @@
               }
             },
             "description": "Session not found or expired, or round not yet completed"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "An unfinished session uses an incompatible policy. Start a new session."
           },
           "422": {
             "content": {
@@ -3563,6 +3723,16 @@
               }
             },
             "description": "Another request for this session is still being processed"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "An unfinished session uses an incompatible policy. Start a new session."
           },
           "422": {
             "content": {
@@ -4012,6 +4182,16 @@
             },
             "description": "Another request for this session is still being processed"
           },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "An unfinished screening uses an earlier policy. Start a new session."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -4335,6 +4515,16 @@
             },
             "description": "Another request for this session is still being processed"
           },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "An unfinished screening uses an earlier policy. Start a new session."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -4442,6 +4632,16 @@
               }
             },
             "description": "Another request for this session is still being processed"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "An unfinished screening uses an earlier policy. Start a new session."
           },
           "422": {
             "content": {

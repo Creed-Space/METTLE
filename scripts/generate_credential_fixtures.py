@@ -24,7 +24,11 @@ OUTPUT = ROOT / "fixtures" / "credentials" / "v1.json"
 sys.path.insert(0, str(ROOT))
 
 from mettle import signing  # noqa: E402
-from mettle.protocol import CREDENTIAL_SCHEMA_VERSION, SUITE_POLICY_VERSION  # noqa: E402
+from mettle.protocol import (  # noqa: E402
+    CANDIDATE_SUITE_POLICY_VERSION,
+    CREDENTIAL_SCHEMA_VERSION,
+    SUITE_POLICY_VERSION,
+)
 from mettle.vcp import (  # noqa: E402
     SUITE_ORDER,
     _canonical_bytes,
@@ -120,6 +124,15 @@ def build_fixtures() -> dict:
         + hashlib.sha256(_canonical_bytes(future_policy["metadata"])).hexdigest()
     )
     _resign(future_policy, private_key)
+    candidate_policy = copy.deepcopy(valid)
+    candidate_policy["metadata"]["suite_policy_version"] = (
+        CANDIDATE_SUITE_POLICY_VERSION
+    )
+    candidate_policy["content_hash"] = (
+        "sha256:"
+        + hashlib.sha256(_canonical_bytes(candidate_policy["metadata"])).hexdigest()
+    )
+    _resign(candidate_policy, private_key)
     presence_bearer = copy.deepcopy(valid)
     transcript_hash = (
         "sha256:" + hashlib.sha256(b"fixture copied presence bearer").hexdigest()
@@ -220,6 +233,21 @@ def build_fixtures() -> dict:
             ),
         },
     ]
+    for label, checked, expected in (
+        ("candidate-policy", ordinary_check, True),
+        ("candidate-policy-expired", expired_check, False),
+    ):
+        cases.append(
+            {
+                "name": label,
+                "expected_valid": expected,
+                "verification_time": checked.isoformat(),
+                "attestation": candidate_policy,
+                "status_receipt": _status(
+                    candidate_policy, observed_at=checked - timedelta(minutes=1)
+                ),
+            }
+        )
     keyring = {FIXTURE_KEY_ID: public_pem}
     for case in cases:
         observed = verify_mettle_credential_with_status(

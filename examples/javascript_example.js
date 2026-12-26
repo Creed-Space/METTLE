@@ -10,7 +10,7 @@
  *   Import and call verifyAgent()
  */
 
-const METTLE_API = "https://mettle-api.onrender.com/api";
+const METTLE_API = "https://mettle.sh/api";
 
 /**
  * Complete METTLE verification flow.
@@ -53,7 +53,8 @@ async function verifyAgent(entityId, difficulty = "basic", answerChallenge) {
     const prompt = currentChallenge.prompt;
 
     console.log(`\nChallenge ${challengeNum}/${total}: ${challengeType}`);
-    console.log(`  Prompt: ${prompt.substring(0, 60)}...`);
+    console.log(`Time limit: ${currentChallenge.time_limit_ms} ms`);
+    console.log(prompt);
 
     // The example never solves issuer challenges. The callback must return the
     // response produced by the Becoming Mind being verified.

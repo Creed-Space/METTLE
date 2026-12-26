@@ -17,7 +17,7 @@
 use serde::{Deserialize, Serialize};
 use std::io::{self, Write};
 
-const METTLE_API: &str = "https://mettle-api.onrender.com/api";
+const METTLE_API: &str = "https://mettle.sh/api";
 
 #[derive(Debug, Serialize)]
 struct StartSessionRequest {
@@ -31,6 +31,7 @@ struct Challenge {
     #[serde(rename = "type")]
     challenge_type: String,
     prompt: String,
+    time_limit_ms: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -113,7 +114,8 @@ async fn verify_agent(
             "\nChallenge {}/{}: {}",
             challenge_num, total, challenge.challenge_type
         );
-        println!("  Prompt: {}...", &challenge.prompt[..challenge.prompt.len().min(60)]);
+        println!("Time limit: {} ms", challenge.time_limit_ms);
+        println!("{}", challenge.prompt);
 
         // The example never solves issuer challenges. Read the response from
         // the Becoming Mind being verified.

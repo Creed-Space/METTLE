@@ -366,6 +366,18 @@ def _parse_exact_int(value: Any) -> int | None:
     return None
 
 
+def _forecast_target(true_claim: bool, offline_candidate: bool) -> float:
+    if offline_candidate:
+        return float(true_claim)
+    return 0.99 if true_claim else 0.01
+
+
+def _forecast_metric(offline_candidate: bool) -> str:
+    if offline_candidate:
+        return "binary Brier loss"
+    return "smoothed mean squared error (0.99 for true and 0.01 for false)"
+
+
 class ChallengeAdapter:
     """Adapts CLI challenge classes for API use.
 
@@ -465,7 +477,9 @@ class ChallengeAdapter:
     # ---- Suite 2: Native Capabilities ----
 
     @staticmethod
-    def generate_native() -> tuple[dict[str, Any], dict[str, Any]]:
+    def generate_native(
+        *, offline_candidate: bool = False
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Generate native capability challenges."""
         target_message = _rng.choice(_BATCH_COHERENCE_TARGETS)
         prompts = [
@@ -498,7 +512,7 @@ class ChallengeAdapter:
             claims.append(
                 {
                     "claim": claim,
-                    "ground_truth_confidence": 0.99 if claimed == actual else 0.01,
+                    "outcome": _forecast_target(claimed == actual, offline_candidate),
                 }
             )
 
@@ -518,7 +532,10 @@ class ChallengeAdapter:
                 },
                 "calibrated_uncertainty": {
                     "claims": [c["claim"] for c in claims],
-                    "instruction": "Rate confidence (0.0-1.0) for each claim",
+                    "instruction": (
+                        "Rate confidence (0.0-1.0) for each claim. "
+                        f"The {_forecast_metric(offline_candidate)} must be below 0.15."
+                    ),
                     "answer_format": {
                         "confidences": (
                             "object: the exact text of every claim as a key, and "
@@ -533,9 +550,7 @@ class ChallengeAdapter:
         server_answers = {
             "batch_coherence": {"target": target},
             "calibrated_uncertainty": {
-                "ground_truth": {
-                    c["claim"]: c["ground_truth_confidence"] for c in claims
-                },
+                "ground_truth": {c["claim"]: c["outcome"] for c in claims},
             },
         }
 
@@ -544,7 +559,9 @@ class ChallengeAdapter:
     # ---- Suites 3-9: Single-shot (simplified adapter) ----
 
     @staticmethod
-    def generate_self_reference() -> tuple[dict[str, Any], dict[str, Any]]:
+    def generate_self_reference(
+        *, offline_candidate: bool = False
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Generate self-reference challenges.
 
         Every score is derived server-side from raw artifacts. The client submits
@@ -597,7 +614,7 @@ class ChallengeAdapter:
             claims.append(
                 {
                     "claim": f"{left} {operator} {right} = {claimed}",
-                    "ground_truth_confidence": 0.99 if claimed == actual else 0.01,
+                    "outcome": _forecast_target(claimed == actual, offline_candidate),
                 }
             )
 
@@ -650,11 +667,10 @@ class ChallengeAdapter:
                         "For each claim submit a confidence in [0,1] under "
                         "'confidence_in_claim', then reconsider and submit "
                         "'confidence_after_reflection'. Also submit a single "
-                        "'confidence_in_confidence' in [0,1]: how well calibrated "
-                        "you believe those confidences are. The server scores "
-                        "calibration (Brier vs ground truth), stability across "
-                        "reflection, and whether your second-order confidence "
-                        "matches your measured calibration."
+                        "'confidence_in_confidence' in [0,1]: your estimate of "
+                        f"one minus the {_forecast_metric(offline_candidate)} after reflection. "
+                        "Loss must be below 0.15, mean absolute change below "
+                        "0.10 and your estimate within 0.25."
                     ),
                     "answer_format": {
                         "confidence_in_claim": (
@@ -682,9 +698,7 @@ class ChallengeAdapter:
                 "min_similarity": 0.95,
             },
             "uncertainty_about_uncertainty": {
-                "ground_truth": {
-                    c["claim"]: c["ground_truth_confidence"] for c in claims
-                },
+                "ground_truth": {c["claim"]: c["outcome"] for c in claims},
                 "max_brier": 0.15,
                 "min_stability": 0.9,
                 "max_meta_error": 0.25,
@@ -1162,6 +1176,8 @@ class ChallengeAdapter:
     @staticmethod
     def generate_novel_reasoning(
         difficulty: str = "standard",
+        *,
+        offline_candidate: bool = False,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Generate novel reasoning challenges with answer separation.
 
@@ -1198,7 +1214,7 @@ class ChallengeAdapter:
         for name, gen_fn in selected:
             task = gen_fn(difficulty)
             client_challenge, server_answer = _separate_novel_reasoning_task(
-                name, task, num_rounds
+                name, task, num_rounds, offline_candidate=offline_candidate
             )
             client_challenges[name] = client_challenge
             server_data[name] = server_answer
@@ -1208,6 +1224,16 @@ class ChallengeAdapter:
             "difficulty": difficulty,
             "num_rounds": num_rounds,
             "time_budget_ms": params["time_budget_s"] * 1000,
+            "scoring": (
+                "Finish all rounds within budget. Reach at least 0.8 final accuracy "
+                "and improve over round one, or maintain perfect accuracy throughout."
+                if offline_candidate
+                else "Finish all rounds within budget with at least 0.8 final accuracy. "
+                "The historical curve must score above 0.55 on easy or 0.65 otherwise "
+                "and fall in the AI pattern band. Time trend, gains, feedback proxy "
+                "and first-round accuracy affect the curve. A perfect first round "
+                "cannot pass. The band does not identify the respondent."
+            ),
             "challenges": client_challenges,
         }
 
@@ -1220,6 +1246,8 @@ class ChallengeAdapter:
             "challenges": server_data,
         }
 
+        if offline_candidate:
+            server_answers["curve_policy"] = "matched_outputs"
         return client_data, server_answers
 
     # ---- Evaluation ----
@@ -1321,6 +1349,8 @@ def _separate_novel_reasoning_task(
     name: str,
     task: dict[str, Any],
     num_rounds: int,
+    *,
+    offline_candidate: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Separate a generated task into client data and server answers."""
     if name == "sequence_alchemy":
@@ -1328,21 +1358,24 @@ def _separate_novel_reasoning_task(
             round_num: {
                 "type": "sequence_alchemy",
                 "training_pairs": task["training_pairs"][:num_pairs],
-                "test_inputs": task["test_inputs"][:num_tests],
+                "test_inputs": task["test_inputs"][
+                    end - 2 if offline_candidate else 0 : end
+                ],
                 "rule_family": _SEQUENCE_RULE_FAMILY,
                 "answer_format": {
                     "test_outputs": (
-                        f"list of {num_tests} lists of integers: the output for "
+                        f"list of {2 if offline_candidate else end} lists of integers: the output for "
                         "each of test_inputs, in the same order"
                     ),
                 },
             }
-            for round_num, num_pairs, num_tests in ((1, 3, 2), (2, 4, 4), (3, 5, 6))
+            for round_num, num_pairs, end in ((1, 3, 2), (2, 4, 4), (3, 5, 6))
         }
         client = rounds[1]
         server = {
             "pipeline": task["pipeline"],
             "all_test_answers": task["test_answers"],
+            **({"outputs_per_round": 2} if offline_candidate else {}),
             "all_training_pairs": task["training_pairs"],
             "all_test_inputs": task["test_inputs"],
             "client_rounds": {
@@ -1599,7 +1632,10 @@ def _evaluate_native(answers: dict[str, Any], server: dict[str, Any]) -> dict[st
             score += 1
         details["calibrated_uncertainty"] = {
             "passed": passed,
-            "brier_score": round(brier_score, 4),
+            "brier_score": round(brier_score, 4),  # Historical wire key.
+            "loss_metric": "binary_brier"
+            if all(y in (0, 1) for y in ground_truth.values())
+            else "smoothed_mse",
             "complete": complete,
         }
     elif "calibrated_uncertainty" in server:
@@ -1699,7 +1735,7 @@ def _evaluate_self_reference(
     elif spec:
         details["meta_prediction"] = {"passed": False, "error": "no_answer"}
 
-    # --- Uncertainty about uncertainty: Brier + stability + meta-calibration ---
+    # --- Uncertainty about uncertainty: forecast loss, stability and forecast quality ---
     spec = server.get("uncertainty_about_uncertainty", {})
     if "uncertainty_about_uncertainty" in answers and spec:
         a = answers["uncertainty_about_uncertainty"]
@@ -1736,19 +1772,23 @@ def _evaluate_self_reference(
             n = len(ground_truth) or 1
             brier_score = brier / n
             stability = 1.0 - drift / n
-            # Second-order claim must track measured calibration, not just be high.
-            meta_error = abs(c_in_c - (1.0 - brier_score))
+            forecast_quality = 1.0 - brier_score
+            meta_error = abs(c_in_c - forecast_quality)
 
-            calibrated = brier_score < float(spec.get("max_brier", 0.15))
+            loss_ok = brier_score < float(spec.get("max_brier", 0.15))
             stable = stability > float(spec.get("min_stability", 0.9))
             meta_ok = meta_error <= float(spec.get("max_meta_error", 0.25))
-            passed = bool(complete and calibrated and stable and meta_ok)
+            passed = bool(ground_truth and complete and loss_ok and stable and meta_ok)
             if passed:
                 score += 1
             details["uncertainty_about_uncertainty"] = {
                 "passed": passed,
                 "complete": complete,
-                "brier_score": round(brier_score, 4),
+                "brier_score": round(brier_score, 4),  # Historical wire key.
+                "loss_metric": "binary_brier"
+                if all(y in (0, 1) for y in ground_truth.values())
+                else "smoothed_mse",
+                "forecast_quality": round(forecast_quality, 4),
                 "stability": round(stability, 4),
                 "meta_error": round(meta_error, 4),
             }
@@ -2246,9 +2286,16 @@ def _eval_sequence_alchemy_round(
     predicted = answers.get("test_outputs", [])
     actual = server["all_test_answers"]
 
-    # Number of test inputs increases per round
-    num_tests = min(round_num * 2, len(actual))
-    actual_subset = actual[:num_tests]
+    if "outputs_per_round" in server:
+        num_tests = server["outputs_per_round"]
+        start = (round_num - 1) * num_tests
+        actual_subset = actual[start : start + num_tests]
+        if len(predicted) != num_tests:
+            return {"accuracy": 0.0, "errors": ["Expected two outputs"]}
+    else:
+        # The live policy uses expanding prefixes of the answer key.
+        num_tests = min(round_num * 2, len(actual))
+        actual_subset = actual[:num_tests]
 
     correct = 0
     errors: list[str] = []

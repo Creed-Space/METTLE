@@ -40,6 +40,7 @@ from mettle.api_models import (
     RoundAnswerRequest,
     RoundFeedbackResponse,
     SessionResultResponse,
+    SessionStatus,
     SessionStatusResponse,
     SuiteInfoResponse,
     VerifyRequest,
@@ -51,6 +52,7 @@ from mettle.challenge_adapter import SUITE_REGISTRY
 from mettle.errors import error_responses
 from mettle.llm_challenges import is_available as llm_challenges_available
 from mettle.presence import issuer_signed_session_presence
+from mettle.protocol import SUITE_POLICY_VERSION
 from mettle.rate_limit import CREDENTIAL_STATUS_RATE_LIMIT, limiter
 from redis.exceptions import RedisError
 
@@ -59,8 +61,10 @@ from mettle.session_manager import (
     SessionForbiddenError,
     SessionManager,
     SessionNotFoundError,
+    SessionPolicyError,
     SessionRateLimitError,
-    _compute_session_elapsed_ms,
+    public_status,
+    session_deadline,
 )
 
 
@@ -134,10 +138,33 @@ _SESSION_ERRORS = _AUTH_ERRORS | {
     404: "Session not found or expired",
     503: "Session storage is temporarily unavailable",
 }
-_SUBMISSION_ERRORS = _SESSION_ERRORS | {
+_ATTEMPT_ERRORS = _SESSION_ERRORS | {
+    410: "An unfinished session uses an incompatible policy. Start a new session.",
+}
+_SUBMISSION_ERRORS = _ATTEMPT_ERRORS | {
     400: "The session, suite, round or answer cannot be accepted in its current state",
     409: "Another request for this session is still being processed",
 }
+
+
+def _requires_restart(session: dict[str, Any]) -> bool:
+    """Check after ownership, preserving terminal results and cancellation."""
+    return (
+        session["status"]
+        in (
+            SessionStatus.CREATED,
+            SessionStatus.CHALLENGES_GENERATED,
+            SessionStatus.IN_PROGRESS,
+        )
+        and session.get("suite_policy_version") != SUITE_POLICY_VERSION
+    )
+
+
+def _require_compatible_attempt(session: dict[str, Any]) -> None:
+    if _requires_restart(session):
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE, detail=_ATTEMPT_ERRORS[410]
+        )
 
 
 def _session_busy(resource: str = "session") -> HTTPException:
@@ -255,6 +282,9 @@ async def create_session(
         return CreateSessionResponse(
             session_id=session_id,
             created_at=datetime.fromisoformat(meta["created_at"]),
+            suite_policy_version=meta.get("suite_policy_version"),
+            server_time=datetime.now(timezone.utc),
+            deadline_at=session_deadline(meta),
             expires_at=datetime.fromisoformat(meta["expires_at"]),
             suites=meta["suites"],
             challenges=challenges,
@@ -304,7 +334,8 @@ async def get_session_status(
     """Get current status of an authenticated screening session.
 
     A session whose time budget has run out reports `expired`, even if nothing
-    has been submitted since.
+    has been submitted since. Unfinished attempts from an incompatible policy
+    also report `expired`. Start a new session instead of resubmitting.
     """
     session = await mgr.get_session(session_id)
 
@@ -319,30 +350,21 @@ async def get_session_status(
         )
 
     session = await mgr.settle_time_budget(session)
-    elapsed_ms = _compute_session_elapsed_ms(session)
-
-    return SessionStatusResponse(
-        session_id=session_id,
-        status=session["status"],
-        suites=session["suites"],
-        created_at=datetime.fromisoformat(session["created_at"]),
-        expires_at=datetime.fromisoformat(session["expires_at"]),
-        current_round=session.get("current_round"),
-        suites_completed=session.get("suites_completed", []),
-        presence=(
-            PresenceState.model_validate(
-                issuer_signed_session_presence(
-                    session.get("presence"),
-                    session_id=session_id,
-                    completed=session["status"] == "completed",
-                )
-            )
-            if session.get("presence")
-            else None
-        ),
-        elapsed_ms=elapsed_ms,
-        time_budget_ms=session.get("time_budget_ms"),
-        current_challenge=await mgr.outstanding_challenge(session),
+    if _requires_restart(session):
+        # Keep status readable without disclosing another prompt or renewing the budget.
+        snapshot = public_status(session, None, None)
+        snapshot.update(status=SessionStatus.EXPIRED, deadline_at=None)
+        return SessionStatusResponse.model_validate(snapshot)
+    return SessionStatusResponse.model_validate(
+        public_status(
+            session,
+            issuer_signed_session_presence(
+                session.get("presence"),
+                session_id=session_id,
+                completed=session["status"] == "completed",
+            ),
+            await mgr.outstanding_challenge(session),
+        )
     )
 
 
@@ -389,6 +411,7 @@ async def cancel_session(
 )
 async def verify_single_shot(
     request: VerifyRequest,
+    raw_request: Request,
     user: AuthUser,
     mgr: MettleManager,
     session_id: str = Path(description="Session ID"),
@@ -405,6 +428,7 @@ async def verify_single_shot(
             request.answers,
             request.presence_proof.model_dump() if request.presence_proof else None,
             expected_user_id=user.user_id,
+            received_at=getattr(raw_request.state, "body_received_at", None),
         )
 
         logger.info(
@@ -424,6 +448,7 @@ async def verify_single_shot(
             details=result["details"],
             presence=result.get("presence"),
             next_challenge=result.get("next_challenge"),
+            snapshot=result["snapshot"],
         )
 
     except RedisError as e:
@@ -443,6 +468,10 @@ async def verify_single_shot(
         ) from e
     except SessionBusyError as e:
         raise _session_busy() from e
+    except SessionPolicyError as e:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE, detail=_ATTEMPT_ERRORS[410]
+        ) from e
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
@@ -467,6 +496,7 @@ async def verify_single_shot(
 )
 async def submit_round_answer(
     request: RoundAnswerRequest,
+    raw_request: Request,
     user: AuthUser,
     mgr: MettleManager,
     session_id: str = Path(description="Session ID"),
@@ -485,6 +515,7 @@ async def submit_round_answer(
             request.answers,
             request.presence_proof.model_dump() if request.presence_proof else None,
             expected_user_id=user.user_id,
+            received_at=getattr(raw_request.state, "body_received_at", None),
         )
 
         return RoundFeedbackResponse(
@@ -496,6 +527,7 @@ async def submit_round_answer(
             next_round_data=result.get("next_round_data"),
             presence=result.get("presence"),
             next_challenge=result.get("next_challenge"),
+            snapshot=result["snapshot"],
         )
 
     except RedisError as e:
@@ -515,6 +547,10 @@ async def submit_round_answer(
         ) from e
     except SessionBusyError as e:
         raise _session_busy() from e
+    except SessionPolicyError as e:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE, detail=_ATTEMPT_ERRORS[410]
+        ) from e
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(e)
@@ -532,7 +568,7 @@ async def submit_round_answer(
 @router.get(
     "/sessions/{session_id}/rounds/{round_num}/feedback",
     responses=error_responses(
-        _SESSION_ERRORS
+        _ATTEMPT_ERRORS
         | {404: "Session not found or expired, or round not yet completed"}
     ),
 )
@@ -560,6 +596,7 @@ async def get_round_feedback(
         )
 
     session = await mgr.settle_time_budget(session)
+    _require_compatible_attempt(session)
     feedback = await mgr.get_round_feedback(session_id, round_num, session=session)
     if feedback is None:
         raise HTTPException(
@@ -625,7 +662,7 @@ async def get_credential_status(
     "/sessions/{session_id}/result",
     response_model=SessionResultResponse,
     responses=error_responses(
-        _SESSION_ERRORS
+        _ATTEMPT_ERRORS
         | {
             400: "Session not completed",
             503: "Session storage or credential issuance is temporarily unavailable",
@@ -660,6 +697,7 @@ async def get_session_result(
         )
 
     session = await mgr.settle_time_budget(session)
+    _require_compatible_attempt(session)
     result = await mgr.get_result(session_id, session=session)
     if result is None:
         raise HTTPException(
@@ -701,6 +739,11 @@ async def get_session_result(
 
         vcp_attestation = await mgr.get_cached_credential(session_id)
         if vcp_attestation is None:
+            if session.get("suite_policy_version") != SUITE_POLICY_VERSION:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Scoring policy changed. Start a new session for issuance.",
+                )
             issuer_key_id = "mettle-vcp-v1"
             try:
                 from mettle.signing import get_public_key_info

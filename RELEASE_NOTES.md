@@ -1,5 +1,53 @@
 # METTLE release notes
 
+## [0.5.13]
+
+### Credential schema
+
+Schema `1.1` remains current. Quick results reuse the original completion
+timestamp, individual verdicts and signed badge after interrupted writes.
+
+### Suite policy
+
+Issuance retains `2026-08-14` and existing tier thresholds. The server starts
+the response clock when the prompt is ready and measures through full request
+receipt. It excludes time waiting for grading. Transit and final dispatch
+still count. The countdown is approximate.
+
+Suites 2 and 3 describe their existing smoothed squared error explicitly.
+Suite 10 retains the weighted curve and cumulative sequence rounds. Binary
+forecast loss and matched-output scoring under `2026-12-26` are available
+for offline evaluation only.
+
+### Public key changes
+
+No key rotation or signature format change. The verifier recognises both
+policy identifiers for compatibility testing. Production issuance stays on
+the current policy.
+
+### Compatibility
+
+Quick sessions add `remaining_ms` and a status-based recovery action.
+Authenticated submissions return the committed session snapshot and scoring
+deadline. Restart unfinished attempts that predate policy tracking. Existing
+receipts retain their expiry, status and revocation requirements. MCP keeps
+eleven tools, and its registry launch explicitly installs the MCP extra.
+Interactive examples print the complete prompt and time limit.
+
+The hosted evaluator includes the existing corrections to factual
+normalization, singular animal names, numeric types, nonempty generated
+challenges and JSON booleans. Earlier receipts cannot distinguish server
+revisions that shared a policy identifier.
+
+### Known limitations
+
+A screening result cannot establish identity or trustworthiness. Hosted
+Suite 10 can still reject a perfect first round. Independent review and
+rights-cleared held-out evaluation of the proposed rubric remain open.
+Unversioned attempts may need a restart. A concurrent expiry check can
+still close a session if authorization stalls beyond the settlement window.
+Package publication and service deployment are separate operations.
+
 ## [0.5.12]
 
 ### Credential schema
@@ -21,17 +69,6 @@ All public API routes, credential formats, Python 3.10 through 3.14 support, and
 ### Known limitations
 
 Passing results do not prove identity, substrate, or suitability for access. Independent protocol, cryptographic, privacy, adversarial ML, accessibility, and bilateral reviews remain pending. Rights-cleared held-out evaluation and deployment-specific key, recovery, and deletion receipts are still required.
-
-### On `main` since this version
-
-The hosted service at `mettle.sh` runs `main`, so it is ahead of the `0.5.12` package. The next version's notes must carry this list.
-
-* Challenge generation changed. Logic puzzles no longer contradict themselves, and each graph and sequence puzzle has one right answer.
-* Scoring changed. Consistency answers can come in any order, and honest ones in different words no longer fail; `H₂O` counts as `H2O`, and Suite 4 accepts the singular of an animal. A blank self-made challenge no longer counts, `true` no longer passes for `1`, and only `true` counts as a refusal.
-* Each suite challenge states its `answer_format`, and a result names a missing field.
-* A badge with a missing or unknown version is refused.
-* A lost reply no longer strands a session: its status returns the challenge that is still open.
-* Thresholds, weights, tier rules, credential schema `1.1`, and suite policy `2026-08-14` are unchanged.
 
 ## [0.5.11]
 

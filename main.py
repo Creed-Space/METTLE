@@ -23,11 +23,10 @@ import time
 import traceback
 from collections import Counter, deque
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Lock
-from typing import Annotated, Any, Protocol, TypedDict, cast
+from typing import Annotated, Any, AsyncIterator, Protocol, TypedDict, cast
 from urllib.parse import parse_qs
 
 import jwt
@@ -46,9 +45,16 @@ from mettle import (
     MettleResult,
     MettleSession,
     VerificationResult,
-    compute_mettle_result,
     generate_challenge_set,
-    verify_response,
+)
+from mettle.quick_session import (
+    apply_answer,
+    issue_prompt,
+    remaining_ms,
+    restore_terminal,
+    session_result,
+    stored_utc,
+    terminal_transition,
 )
 from mettle.legacy_session_store import (
     LegacySessionBusyError,
@@ -1224,6 +1230,10 @@ class RequestBodyLimitMiddleware:
             if not message.get("more_body", False):
                 break
 
+        if not disconnected:
+            # Capture trusted receipt after the last bounded chunk. Later
+            # dependency checks and lock waits do not belong to the respondent.
+            scope.setdefault("state", {})["body_received_at"] = time.time()
         delivered = False
 
         async def bounded_receive() -> dict[str, Any]:
@@ -1692,14 +1702,16 @@ def _legacy_session_store(request: Request) -> LegacySessionStore | None:
 async def _create_legacy_session_state(
     request: Request,
     session: MettleSession,
-    issued_at: float | None,
+    *,
+    disclose: bool,
 ) -> None:
     """Commit a new legacy session to its configured live authority.
 
-    ``issued_at=None`` leaves the first clock stopped until the owner reads the
+    ``disclose=False`` leaves the first clock stopped until the owner reads the
     session, which is also when the first prompt is disclosed.
     """
     store = _legacy_session_store(request)
+    session.suite_policy_version = SUITE_POLICY_VERSION
     first_challenge = session.challenges[0]
     if store is None:
         if len(sessions) >= MAX_SESSIONS or len(challenges) >= MAX_CHALLENGES:
@@ -1708,7 +1720,7 @@ async def _create_legacy_session_state(
                 detail="Session capacity reached; try again shortly",
             )
         sessions[session.session_id] = session
-        challenges[first_challenge.id] = (first_challenge, issued_at)
+        challenges[first_challenge.id] = (first_challenge, None)
         if not await asyncio.to_thread(_persist_new_legacy_session, session):
             sessions.pop(session.session_id, None)
             challenges.pop(first_challenge.id, None)
@@ -1716,10 +1728,12 @@ async def _create_legacy_session_state(
                 status_code=503,
                 detail="Session storage is temporarily unavailable; try again shortly",
             )
+        if disclose:
+            challenges[first_challenge.id] = (first_challenge, issue_prompt(session))
         return
 
     try:
-        await store.create(LegacySessionRecord(session=session, issued_at=issued_at))
+        await store.create(LegacySessionRecord(session=session, issued_at=None))
     except (RedisError, LegacySessionStateError) as exc:
         logger.warning("legacy_session_create_failed", error=type(exc).__name__)
         raise HTTPException(
@@ -1741,6 +1755,12 @@ async def _create_legacy_session_state(
             detail="Session storage is temporarily unavailable; try again shortly",
         )
 
+    if disclose:
+        try:
+            await store.save(LegacySessionRecord(session, issue_prompt(session)))
+        except (RedisError, LegacySessionStateError) as exc:
+            raise _storage_error() from exc
+
 
 def _log_legacy_persistence_failure(session_id: str) -> None:
     """Record a failed PostgreSQL legacy-session authority update."""
@@ -1751,115 +1771,29 @@ def _log_legacy_persistence_failure(session_id: str) -> None:
     operational_metrics.observe_dependency_error("database")
 
 
-@dataclass
-class _LegacyAnswerTransition:
-    result: VerificationResult
-    challenge: Challenge
-    issued_at: float
-    next_challenge: Challenge | None
-    next_issued_at: float | None
-    final_result: MettleResult | None
-    previous_badge_info: BadgeInfo | None
-    challenges_remaining: int
-
-
-def _session_result(session: MettleSession) -> MettleResult:
-    """Compute a completed session's result, dated when the session finished."""
-    result = compute_mettle_result(session.results, session.entity_id)
-    if session.completed_at is not None:
-        result.issued_at = session.completed_at
-    return result
-
-
-def _open_session(session: MettleSession) -> None:
-    """Start an unread session's prompt lifetimes now rather than at creation.
-
-    Every prompt is generated with the session and expires a few minutes later,
-    but a batch session may be opened long after it was created.
-    """
-    if session.opened:
-        return
-    now = datetime.now(timezone.utc)
-    for challenge in session.challenges:
-        challenge.expires_at = now + (challenge.expires_at - challenge.issued_at)
-        challenge.issued_at = now
-    session.opened = True
-
-
-def _apply_legacy_answer(
-    session: MettleSession,
-    body: "SubmitAnswerRequest",
-    issued_at: float | None,
-) -> _LegacyAnswerTransition:
-    """Apply one already-authorized, serialized legacy answer transition.
-
-    Pure apart from ``session``: a completing answer still needs its badge
-    attached by the caller, because that step can touch the database.
-    """
-    current_index = len(session.results)
-    if (
-        current_index >= len(session.challenges)
-        or session.challenges[current_index].id != body.challenge_id
-    ):
-        raise HTTPException(
-            status_code=404,
-            detail="Challenge not found: already answered or no longer current",
-        )
-
-    _open_session(session)
-    challenge = session.challenges[current_index]
-    effective_issued_at = time.time() if issued_at is None else issued_at
-    response_time_ms = int((time.time() - effective_issued_at) * 1000)
-    result = verify_response(challenge, body.answer, response_time_ms)
-    previous_badge_info = session.badge_info
-    session.results.append(result)
-
-    current_index = len(session.results)
-    remaining = len(session.challenges) - current_index
-    final_result: MettleResult | None = None
-    if remaining > 0:
-        next_challenge = session.challenges[current_index]
-        next_issued_at = time.time()
-    else:
-        next_challenge = None
-        next_issued_at = None
-        session.completed = True
-        session.completed_at = datetime.now(timezone.utc)
-        final_result = _session_result(session)
-
-    return _LegacyAnswerTransition(
-        result=result,
-        challenge=challenge,
-        issued_at=effective_issued_at,
-        next_challenge=next_challenge,
-        next_issued_at=next_issued_at,
-        final_result=final_result,
-        previous_badge_info=previous_badge_info,
-        challenges_remaining=remaining,
+def _storage_error() -> HTTPException:
+    return HTTPException(
+        status_code=503,
+        detail="Session storage is temporarily unavailable; try again shortly",
     )
 
 
-def _stored_utc(value: datetime | str) -> datetime:
-    """Read a stored timestamp, which may have lost its UTC marker."""
-    moment = datetime.fromisoformat(value) if isinstance(value, str) else value
-    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
-
-
-def _restore_persistent_runtime_state() -> None:
-    """Recover recent legacy sessions and webhook registrations from PostgreSQL."""
-    if not db:
-        return
-
+def _restore_local_sessions() -> int:
+    if not db or settings.redis_url:
+        return 0
     restored_sessions = 0
     for stored in db.get_recent_sessions(
         max_age_seconds=LEGACY_SESSION_RECOVERY_SECONDS,
         limit=MAX_SESSIONS,
     ):
         try:
-            started_at = _stored_utc(stored["created_at"])
+            started_at = stored_utc(stored["created_at"])
             completed_at = stored.get("completed_at")
             session = MettleSession(
                 session_id=stored["session_id"],
+                suite_policy_version=stored["challenges"][0].get("suite_policy_version")
+                if stored["challenges"]
+                else None,
                 entity_id=stored.get("entity_id"),
                 difficulty=Difficulty(stored["difficulty"]),
                 challenges=[
@@ -1871,7 +1805,7 @@ def _restore_persistent_runtime_state() -> None:
                 ],
                 started_at=started_at,
                 completed=bool(stored.get("completed")),
-                completed_at=_stored_utc(completed_at) if completed_at else None,
+                completed_at=stored_utc(completed_at) if completed_at else None,
                 access_token_hash=stored["access_token_hash"],
                 badge_info=BadgeInfo.model_validate(stored["badge_info"])
                 if stored.get("badge_info")
@@ -1901,6 +1835,14 @@ def _restore_persistent_runtime_state() -> None:
             )
         restored_sessions += 1
 
+    return restored_sessions
+
+
+def _restore_persistent_runtime_state() -> None:
+    """Redis owns live sessions when configured. Other recovery always runs."""
+    if not db:
+        return
+    restored_sessions = _restore_local_sessions()
     restored_webhooks = 0
     for stored in db.get_webhooks(limit=MAX_WEBHOOKS, raise_on_error=True):
         entity_id = stored.pop("entity_id")
@@ -2251,6 +2193,7 @@ _SESSION_OWNER_ERRORS = {
     403: "Session token does not match this session",
     404: "Session not found or expired",
     409: "Another request for this session is still being processed",
+    410: "An unfinished screening uses an earlier policy. Start a new session.",
     503: "Session storage is temporarily unavailable",
 }
 
@@ -2421,6 +2364,11 @@ class StartSessionResponse(BaseModel):
     difficulty: Difficulty = Field(description="Selected difficulty level")
     total_challenges: int = Field(description="Total number of challenges to complete")
     current_challenge: Challenge = Field(description="First challenge to answer")
+    remaining_ms: int | None = Field(
+        default=None,
+        ge=0,
+        description="Server time left at dispatch. Transit time counts.",
+    )
     message: str = Field(description="Status message")
 
     model_config = {
@@ -2430,6 +2378,7 @@ class StartSessionResponse(BaseModel):
                 "session_token": "<keep secret; send as X-Session-Token>",  # nosec B105
                 "difficulty": "basic",
                 "total_challenges": 3,
+                "remaining_ms": 2499,
                 "current_challenge": {
                     "id": "mtl_89abcdef0123456789abcdef",
                     "type": "speed_math",
@@ -2481,6 +2430,9 @@ class SubmitAnswerResponse(BaseModel):
     next_challenge: Challenge | None = Field(
         description="Next challenge, or null if complete"
     )
+    remaining_ms: int | None = Field(
+        default=None, ge=0, description="Remaining time for the next prompt at dispatch"
+    )
     session_complete: bool = Field(description="Whether session is complete")
     challenges_remaining: int = Field(description="Number of challenges left")
 
@@ -2488,6 +2440,8 @@ class SubmitAnswerResponse(BaseModel):
 def _attach_stable_session_badge(
     session: MettleSession,
     result: MettleResult,
+    *,
+    issue: bool = False,
 ) -> None:
     """Attach one stable server-issued badge to a passing session.
 
@@ -2518,39 +2472,12 @@ def _attach_stable_session_badge(
         result.badge_info = None
         return
     if session.badge_info is None:
-        if db:
-            try:
-                stored_session = db.get_session(
-                    session.session_id,
-                    raise_on_error=True,
-                )
-            except RuntimeError as exc:
-                operational_metrics.observe_dependency_error("database")
-                raise HTTPException(
-                    status_code=503,
-                    detail="Session storage is temporarily unavailable; try again shortly",
-                ) from exc
-            if stored_session is None:
-                raise HTTPException(
-                    status_code=503,
-                    detail="Session storage is temporarily unavailable; try again shortly",
-                )
-            stored_badge = stored_session.get("badge_info")
-            if stored_badge is not None:
-                try:
-                    session.badge_info = BadgeInfo.model_validate(stored_badge)
-                except (TypeError, ValueError) as exc:
-                    raise HTTPException(
-                        status_code=503,
-                        detail="Session storage is temporarily unavailable; try again shortly",
-                    ) from exc
-        if session.badge_info is not None:
-            result.credential_eligible = True
+        # A completed, dated decision without a badge is final as well.
+        if not issue and (session.completed_at is not None or session.challenges):
+            result.credential_eligible = False
             result.tier = (
                 "silver" if session.difficulty == Difficulty.FULL else "bronze"
             )
-            result.badge_info = session.badge_info
-            result.badge = session.badge_info.token
             return
         badge_data = generate_signed_badge(
             entity_id=session.entity_id,
@@ -2602,11 +2529,161 @@ def _arm_recovered_challenge(session: MettleSession) -> None:
     current_index = len(session.results)
     if session.completed or current_index >= len(session.challenges):
         return
-    _open_session(session)
     challenge_id = session.challenges[current_index].id
     challenge_data = challenges.get(challenge_id)
     if challenge_data is not None and challenge_data[1] is None:
-        challenges[challenge_id] = (challenge_data[0], time.time())
+        challenges[challenge_id] = (challenge_data[0], issue_prompt(session))
+
+
+def _check_live_policy(session: MettleSession) -> None:
+    if not session.completed and session.suite_policy_version != SUITE_POLICY_VERSION:
+        raise HTTPException(status_code=410, detail="The screening policy changed.")
+
+
+def _restore_committed_result(session: MettleSession) -> bool:
+    """Read only under the live owner's lock, never as a fallback for a missing key."""
+    if not db:
+        return False
+    try:
+        stored = db.get_session(session.session_id, raise_on_error=True)
+        if stored is None:
+            raise ValueError("Missing durable session")
+        if stored.get("completed") is True:
+            restore_terminal(session, stored)
+            return True
+        if session.completed and "completed" in stored:
+            raise ValueError("Missing terminal commit")
+        # Pre-existing storage adapters may expose only the original badge.
+        if stored.get("badge_info") is not None:
+            if "completed" in stored:
+                raise ValueError("Badge on an incomplete durable session")
+            session.badge_info = BadgeInfo.model_validate(stored["badge_info"])
+        return False
+    except (RuntimeError, ValueError, TypeError, KeyError, AttributeError) as exc:
+        _log_legacy_persistence_failure(session.session_id)
+        raise _storage_error() from exc
+
+
+def _commit_progress(session: MettleSession) -> None:
+    if not _persist_legacy_progress(session):
+        _log_legacy_persistence_failure(session.session_id)
+        # A connection can be lost after COMMIT. Never roll a known successful
+        # write back in Redis, or allow the same prompt to be scored twice.
+        if db and not session.completed:
+            try:
+                row = db.get_session(session.session_id, raise_on_error=True)
+            except RuntimeError as exc:
+                raise _storage_error() from exc
+            if row and row.get("results") == [
+                r.model_dump(mode="json") for r in session.results
+            ]:
+                return
+        raise _storage_error()
+    if session.completed and db:
+        # SQL sets the completion timestamp once, inside the commit. Return that
+        # same instant on every worker, including after acknowledgement loss.
+        _restore_committed_result(session)
+
+
+@asynccontextmanager
+async def _quick_record(
+    request: Request, session_id: str
+) -> AsyncIterator[tuple[LegacySessionRecord, LegacySessionStore | None]]:
+    """Hold one authority for the entire read or mutation, including recovery."""
+    store = _legacy_session_store(request)
+    if store is None:
+        session = sessions.get(session_id)
+        if (
+            session is None
+            or session.started_at.timestamp() + LEGACY_SESSION_RECOVERY_SECONDS
+            <= time.time()
+        ):
+            raise HTTPException(status_code=404, detail="Session not found or expired")
+        _require_session_access(request, session)
+        issued = None
+        if not session.completed:
+            current = session.challenges[len(session.results)]
+            issued = challenges.get(current.id, (current, None))[1]
+        # No await while the local, single-event-loop authority is being edited.
+        yield LegacySessionRecord(session, issued), None
+        return
+
+    try:
+        await _preauthorize_legacy_session(store, request, session_id)
+        async with store.mutation(session_id):
+            record = await store.load(session_id)
+            if record is None or record.session.session_id != session_id:
+                raise HTTPException(
+                    status_code=404, detail="Session not found or expired"
+                )
+            _require_session_access(request, record.session)
+            yield record, store
+    except LegacySessionBusyError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Another request for this session is still being processed; try again in a moment",
+        ) from exc
+    except (RedisError, LegacySessionStateError) as exc:
+        operational_metrics.observe_dependency_error("redis")
+        raise _storage_error() from exc
+
+
+async def _recover_terminal(
+    session: MettleSession, store: LegacySessionStore | None
+) -> bool:
+    if (
+        not db
+        or session.completed
+        or len(session.results) != len(session.challenges) - 1
+    ):
+        return False
+    if store is None:
+        recovered = _restore_committed_result(session)
+        if recovered:
+            challenges.pop(session.challenges[-1].id, None)
+        return recovered
+    recovered = await asyncio.to_thread(_restore_committed_result, session)
+    if recovered:
+        await store.save(LegacySessionRecord(session, None))
+    return recovered
+
+
+async def _read_quick(
+    request: Request, session_id: str, *, result_only: bool
+) -> tuple[MettleSession, MettleResult | None]:
+    async with _quick_record(request, session_id) as (record, store):
+        session = record.session
+        await _recover_terminal(session, store)
+        _check_live_policy(session)
+        if session.completed:
+            result = session_result(session)
+            previous = session.badge_info
+            _attach_stable_session_badge(session, result)
+            if session.badge_info is not previous:
+                try:
+                    if store:
+                        await asyncio.to_thread(_commit_progress, session)
+                        await store.save(LegacySessionRecord(session, None))
+                    else:
+                        _commit_progress(session)
+                except HTTPException:
+                    session.badge_info = previous
+                    raise
+            return session, result
+        if result_only:
+            raise HTTPException(
+                status_code=400,
+                detail="Session not yet completed; answer the remaining challenges first",
+            )
+        if record.issued_at is None:
+            if store:
+                if db and session.results:
+                    # A previous worker may have stopped between staging and SQL.
+                    await asyncio.to_thread(_commit_progress, session)
+                await store.save(LegacySessionRecord(session, issue_prompt(session)))
+            else:
+                _arm_recovered_challenge(session)
+        return session, None
 
 
 class BadgeVerifyResponse(BaseModel):
@@ -2813,7 +2890,7 @@ async def start_session(
     )
 
     first_challenge = challenge_list[0]
-    await _create_legacy_session_state(request, session, time.time())
+    await _create_legacy_session_state(request, session, disclose=True)
 
     # Log session start
     logger.info(
@@ -2829,6 +2906,7 @@ async def start_session(
         difficulty=body.difficulty,
         total_challenges=len(challenge_list),
         current_challenge=first_challenge.sanitized(),  # Never expose answers
+        remaining_ms=remaining_ms(first_challenge),
         message=f"METTLE screening started. {len(challenge_list)} challenges to complete.",
     )
 
@@ -2982,7 +3060,7 @@ async def batch_start_sessions(request: Request, body: BatchStartRequest):
                 opened=False,
                 access_token_hash=hashlib.sha256(session_token.encode()).hexdigest(),
             )
-            await _create_legacy_session_state(request, session, None)
+            await _create_legacy_session_state(request, session, disclose=False)
 
             results.append(
                 BatchSession(
@@ -3040,142 +3118,70 @@ async def batch_start_sessions(request: Request, body: BatchStartRequest):
 @limiter.limit(settings.rate_limit_answers)
 async def submit_answer(request: Request, body: SubmitAnswerRequest):
     """Submit an answer to the current challenge."""
-    store = _legacy_session_store(request)
-    transition: _LegacyAnswerTransition
-
-    if store is not None:
-        try:
-            await _preauthorize_legacy_session(store, request, body.session_id)
-            async with store.mutation(body.session_id):
-                record = await store.load(body.session_id)
-                if record is None or record.session.completed:
-                    logger.warning("session_invalid", session_id=body.session_id)
-                    raise HTTPException(
-                        status_code=404,
-                        detail="Session not found, expired, or already completed",
-                    )
-                previous_record = LegacySessionRecord(
-                    session=record.session.model_copy(deep=True),
-                    issued_at=record.issued_at,
-                )
-                session = record.session
-                _require_session_access(request, session)
-                transition = _apply_legacy_answer(
-                    session,
-                    body,
-                    record.issued_at,
-                )
-                if transition.final_result is not None:
-                    await asyncio.to_thread(
-                        _attach_stable_session_badge, session, transition.final_result
-                    )
-                credential_added = (
-                    session.badge_info is not transition.previous_badge_info
-                )
-                if credential_added and not await asyncio.to_thread(
-                    _persist_legacy_progress, session
-                ):
-                    _log_legacy_persistence_failure(session.session_id)
-                    raise HTTPException(
-                        status_code=503,
-                        detail="Session storage is temporarily unavailable; try again shortly",
-                    )
-                await store.save(
-                    LegacySessionRecord(
-                        session=session,
-                        issued_at=transition.next_issued_at,
-                    )
-                )
-                if not credential_added and not await asyncio.to_thread(
-                    _persist_legacy_progress, session
-                ):
-                    await store.save(previous_record)
-                    _log_legacy_persistence_failure(session.session_id)
-                    raise HTTPException(
-                        status_code=503,
-                        detail="Session storage is temporarily unavailable; try again shortly",
-                    )
-        except LegacySessionBusyError as exc:
-            raise HTTPException(
-                status_code=409,
-                detail="Another request for this session is still being processed",
-            ) from exc
-        except (RedisError, LegacySessionStateError) as exc:
-            operational_metrics.observe_dependency_error("redis")
-            logger.warning(
-                "legacy_session_update_failed",
-                session_id=body.session_id,
-                error=type(exc).__name__,
-            )
-            raise HTTPException(
-                status_code=503,
-                detail="Session storage is temporarily unavailable; try again shortly",
-            ) from exc
-    else:
-        memory_session = sessions.get(body.session_id)
-        if not memory_session or memory_session.completed:
-            logger.warning("session_invalid", session_id=body.session_id)
+    received_at = request.state.body_received_at
+    async with _quick_record(request, body.session_id) as (record, store):
+        session = record.session
+        if session.completed:
             raise HTTPException(
                 status_code=404,
                 detail="Session not found, expired, or already completed",
             )
-        session = memory_session
-        _require_session_access(request, session)
-        _arm_recovered_challenge(session)
-
-        current_index = len(session.results)
-        if (
-            current_index >= len(session.challenges)
-            or session.challenges[current_index].id != body.challenge_id
+        challenge = session.challenges[len(session.results)]
+        if challenge.id != body.challenge_id or (
+            not store and challenge.id not in challenges
         ):
-            logger.warning(
-                "challenge_session_mismatch",
-                session_id=body.session_id,
-                challenge_id=body.challenge_id,
-            )
             raise HTTPException(
                 status_code=404,
                 detail="Challenge not found: already answered or no longer current",
             )
-
-        challenge_data = challenges.pop(body.challenge_id, None)
-        if not challenge_data:
-            logger.warning(
-                "challenge_not_found",
-                session_id=body.session_id,
-                challenge_id=body.challenge_id,
+        if await _recover_terminal(session, store):
+            # An interrupted final save is a read of the already committed
+            # decision. Do not grade again, reissue or duplicate side effects.
+            return SubmitAnswerResponse(
+                result=terminal_transition(session).result,
+                next_challenge=None,
+                session_complete=True,
+                challenges_remaining=0,
             )
+        _check_live_policy(session)
+        if record.issued_at is None:
             raise HTTPException(
-                status_code=404,
-                detail="Challenge not found: already answered or no longer current",
+                status_code=409,
+                detail="Read the session to open the current prompt before answering",
             )
-
-        challenge, issued_at = challenge_data
-        transition = _apply_legacy_answer(session, body, issued_at)
+        if received_at < record.issued_at:
+            raise HTTPException(
+                status_code=409,
+                detail="Answer arrived before the current prompt was issued",
+            )
+        # Keep the prior record unchanged until all required writes succeed.
+        session = session.model_copy(deep=True)
+        transition = apply_answer(session, body.answer, record.issued_at, received_at)
         if transition.final_result is not None:
-            # No await here: without Redis there is no lock, and a concurrent
-            # read must never see a completed session that is still unbadged.
-            _attach_stable_session_badge(session, transition.final_result)
-        if transition.next_challenge is not None:
-            challenges[transition.next_challenge.id] = (
-                transition.next_challenge,
-                transition.next_issued_at,
-            )
-
-        # Nor here: another answer accepted during this write would be the one
-        # that the rollback below removed.
-        if not _persist_legacy_progress(session):
-            session.results.pop()
-            session.completed = False
-            session.completed_at = None
-            session.badge_info = transition.previous_badge_info
-            if transition.next_challenge is not None:
-                challenges.pop(transition.next_challenge.id, None)
-            challenges[challenge.id] = (challenge, transition.issued_at)
-            raise HTTPException(
-                status_code=503,
-                detail="Session storage is temporarily unavailable; try again shortly",
-            )
+            _attach_stable_session_badge(session, transition.final_result, issue=True)
+        if store:
+            if transition.next_challenge is not None and db:
+                # Stage without disclosing a new prompt. On interruption status
+                # arms the next prompt only when the owner actually receives it.
+                await store.save(LegacySessionRecord(session, None))
+            try:
+                if db:
+                    await asyncio.to_thread(_commit_progress, session)
+            except HTTPException:
+                if transition.next_challenge is not None:
+                    await store.save(record)
+                raise
+            next_start = issue_prompt(session) if transition.next_challenge else None
+            await store.save(LegacySessionRecord(session, next_start))
+        else:
+            _commit_progress(session)
+            challenges.pop(challenge.id)
+            sessions[session.session_id] = session
+            if transition.next_challenge:
+                challenges[transition.next_challenge.id] = (
+                    transition.next_challenge,
+                    issue_prompt(session),
+                )
 
     logger.info(
         "challenge_answered",
@@ -3213,6 +3219,9 @@ async def submit_answer(request: Request, body: SubmitAnswerRequest):
         else None,
         session_complete=transition.next_challenge is None,
         challenges_remaining=transition.challenges_remaining,
+        remaining_ms=remaining_ms(transition.next_challenge)
+        if transition.next_challenge
+        else None,
     )
 
 
@@ -3229,81 +3238,8 @@ async def submit_answer(request: Request, body: SubmitAnswerRequest):
 )
 async def get_session(request: Request, session_id: str):
     """Get session status and results."""
-    store = _legacy_session_store(request)
-    if store is not None:
-        try:
-            await _preauthorize_legacy_session(store, request, session_id)
-            async with store.mutation(session_id):
-                record = await store.load(session_id)
-                if record is None:
-                    raise HTTPException(
-                        status_code=404, detail="Session not found or expired"
-                    )
-                session = record.session
-                _require_session_access(request, session)
-                issued_at = record.issued_at
-                changed = False
-                if not session.completed and issued_at is None:
-                    _open_session(session)
-                    issued_at = time.time()
-                    changed = True
-                result = None
-                previous_badge_info = session.badge_info
-                if session.completed:
-                    result = _session_result(session)
-                    await asyncio.to_thread(
-                        _attach_stable_session_badge, session, result
-                    )
-                    changed = session.badge_info is not previous_badge_info
-                if changed:
-                    if (
-                        session.badge_info is not previous_badge_info
-                        and not await asyncio.to_thread(
-                            _persist_legacy_progress, session
-                        )
-                    ):
-                        _log_legacy_persistence_failure(session_id)
-                        raise HTTPException(
-                            status_code=503,
-                            detail="Session storage is temporarily unavailable; try again shortly",
-                        )
-                    await store.save(
-                        LegacySessionRecord(session=session, issued_at=issued_at)
-                    )
-        except LegacySessionBusyError as exc:
-            raise HTTPException(
-                status_code=409,
-                detail="Another request for this session is still being processed; try again in a moment",
-            ) from exc
-        except (RedisError, LegacySessionStateError) as exc:
-            operational_metrics.observe_dependency_error("redis")
-            raise HTTPException(
-                status_code=503,
-                detail="Session storage is temporarily unavailable; try again shortly",
-            ) from exc
-    else:
-        memory_session = sessions.get(session_id)
-        if not memory_session:
-            raise HTTPException(status_code=404, detail="Session not found or expired")
-        session = memory_session
-        _require_session_access(request, session)
-        _arm_recovered_challenge(session)
-        result = None
-
-    if session.completed:
-        if result is None:
-            result = _session_result(session)
-            previous_badge_info = session.badge_info
-            _attach_stable_session_badge(session, result)
-            if (
-                session.badge_info is not previous_badge_info
-                and not _persist_legacy_progress(session)
-            ):
-                session.badge_info = previous_badge_info
-                raise HTTPException(
-                    status_code=503,
-                    detail="Session storage is temporarily unavailable; try again shortly",
-                )
+    session, result = await _read_quick(request, session_id, result_only=False)
+    if result is not None:
         return {
             "session_id": session_id,
             "status": "completed",
@@ -3317,6 +3253,7 @@ async def get_session(request: Request, session_id: str):
             "total_challenges": len(session.challenges),
             "results_so_far": session.results,
             "current_challenge": session.challenges[len(session.results)].sanitized(),
+            "remaining_ms": remaining_ms(session.challenges[len(session.results)]),
         }
 
 
@@ -3334,74 +3271,9 @@ async def get_session(request: Request, session_id: str):
 )
 async def get_result(request: Request, session_id: str):
     """Get final METTLE result for a completed session."""
-    store = _legacy_session_store(request)
-    if store is not None:
-        try:
-            await _preauthorize_legacy_session(store, request, session_id)
-            async with store.mutation(session_id):
-                record = await store.load(session_id)
-                if record is None:
-                    raise HTTPException(
-                        status_code=404, detail="Session not found or expired"
-                    )
-                session = record.session
-                _require_session_access(request, session)
-                if not session.completed:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="Session not yet completed; answer the remaining challenges first",
-                    )
-                result = _session_result(session)
-                previous_badge_info = session.badge_info
-                await asyncio.to_thread(_attach_stable_session_badge, session, result)
-                if session.badge_info is not previous_badge_info:
-                    if not await asyncio.to_thread(_persist_legacy_progress, session):
-                        _log_legacy_persistence_failure(session_id)
-                        raise HTTPException(
-                            status_code=503,
-                            detail="Session storage is temporarily unavailable; try again shortly",
-                        )
-                    await store.save(
-                        LegacySessionRecord(
-                            session=session,
-                            issued_at=record.issued_at,
-                        )
-                    )
-        except LegacySessionBusyError as exc:
-            raise HTTPException(
-                status_code=409,
-                detail="Another request for this session is still being processed; try again in a moment",
-            ) from exc
-        except (RedisError, LegacySessionStateError) as exc:
-            operational_metrics.observe_dependency_error("redis")
-            raise HTTPException(
-                status_code=503,
-                detail="Session storage is temporarily unavailable; try again shortly",
-            ) from exc
-    else:
-        memory_session = sessions.get(session_id)
-        if not memory_session:
-            raise HTTPException(status_code=404, detail="Session not found or expired")
-        session = memory_session
-        _require_session_access(request, session)
-        if not session.completed:
-            raise HTTPException(
-                status_code=400,
-                detail="Session not yet completed; answer the remaining challenges first",
-            )
-        result = _session_result(session)
-        previous_badge_info = session.badge_info
-        _attach_stable_session_badge(session, result)
-        if (
-            session.badge_info is not previous_badge_info
-            and not _persist_legacy_progress(session)
-        ):
-            session.badge_info = previous_badge_info
-            raise HTTPException(
-                status_code=503,
-                detail="Session storage is temporarily unavailable; try again shortly",
-            )
-
+    _, result = await _read_quick(request, session_id, result_only=True)
+    if result is None:
+        raise _storage_error()
     return result
 
 

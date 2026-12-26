@@ -33,6 +33,7 @@ from mettle.continuity import (
 )
 from mettle.app_config import settings
 from mettle.llm_challenges import is_available as llm_available
+from mettle.protocol import SUITE_POLICY_VERSION
 from mettle.presence import (
     advance_session_presence,
     issuer_signed_session_presence,
@@ -49,6 +50,9 @@ logger = logging.getLogger(__name__)
 ACTIVE_SESSION_TTL = 300  # 5 minutes
 # How long a session that used its whole budget stays readable as expired.
 EXPIRY_GRACE = 60
+# During this second the session appears expired, but keep answers available
+# for requests already received on time and still passing authorization.
+EXPIRY_SETTLEMENT_DELAY = 1.0
 COMPLETED_SESSION_TTL = 3600  # 1 hour
 RATE_LIMIT_WINDOW = 3600  # 1 hour
 
@@ -82,6 +86,10 @@ class SessionNotFoundError(ValueError):
 
 class SessionForbiddenError(PermissionError):
     """Raised when a caller attempts to access a session owned by another user."""
+
+
+class SessionPolicyError(ValueError):
+    """An unfinished session cannot be scored by this issuer version."""
 
 
 class SessionBusyError(ValueError):
@@ -183,7 +191,9 @@ def _active_session_lifetime(time_budget_ms: Any) -> int:
     return max(ACTIVE_SESSION_TTL, budget_s + EXPIRY_GRACE)
 
 
-def _compute_session_elapsed_ms(session: dict[str, Any]) -> int:
+def _compute_session_elapsed_ms(
+    session: dict[str, Any], *, now: float | None = None
+) -> int:
     """Compute elapsed milliseconds, frozen once a session reaches a terminal state."""
     start_time = session.get("start_time")
     if not start_time:
@@ -205,8 +215,45 @@ def _compute_session_elapsed_ms(session: dict[str, Any]) -> int:
                 except ValueError:
                     end_ts = None
     if end_ts is None:
-        end_ts = time.time()
+        end_ts = time.time() if now is None else now
     return max(0, int((end_ts - float(start_time)) * 1000))
+
+
+def session_deadline(session: dict[str, Any]) -> datetime | None:
+    """The scoring cutoff is independent of storage expiry."""
+    budget = session.get("time_budget_ms")
+    if budget is None or "start_time" not in session:
+        return None
+    return datetime.fromtimestamp(
+        float(session["start_time"]) + budget / 1000, tz=timezone.utc
+    )
+
+
+def public_status(
+    session: dict[str, Any],
+    presence: dict[str, Any] | None,
+    current_challenge: dict[str, Any] | None,
+    *,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Allowlist status fields. Never expose stored answers or private Presence state."""
+    now = time.time() if now is None else now
+    return {
+        "session_id": session["session_id"],
+        "status": session["status"],
+        "suites": session["suites"],
+        "created_at": session["created_at"],
+        "expires_at": session["expires_at"],
+        "current_round": session.get("current_round"),
+        "suites_completed": session.get("suites_completed", []),
+        "presence": presence,
+        "elapsed_ms": _compute_session_elapsed_ms(session, now=now),
+        "time_budget_ms": session.get("time_budget_ms"),
+        "current_challenge": current_challenge,
+        "suite_policy_version": session.get("suite_policy_version"),
+        "server_time": datetime.fromtimestamp(now, tz=timezone.utc).isoformat(),
+        "deadline_at": session_deadline(session),
+    }
 
 
 class SessionManager:
@@ -252,12 +299,14 @@ class SessionManager:
         session_ttl = _active_session_lifetime(
             self._time_budget_ms(resolved_suites, difficulty)
         )
+        reserved_at = time.time()
         await self._reserve_rate_limits(user_id, session_id, session_ttl)
 
         try:
             return await self._create_reserved_session(
                 user_id=user_id,
                 session_id=session_id,
+                reserved_at=reserved_at,
                 resolved_suites=resolved_suites,
                 difficulty=difficulty,
                 entity_id=entity_id,
@@ -276,6 +325,7 @@ class SessionManager:
         *,
         user_id: str,
         session_id: str,
+        reserved_at: float,
         resolved_suites: list[str],
         difficulty: str,
         entity_id: str | None,
@@ -284,8 +334,6 @@ class SessionManager:
         third_party_llm_acknowledged: bool,
     ) -> tuple[str, dict[str, Any], dict[str, Any]]:
         """Generate and persist a session after its Redis quota reservation."""
-        now = datetime.now(tz=timezone.utc)
-
         # Generate challenges for each suite
         client_challenges: dict[str, Any] = {}
         server_answers: dict[str, Any] = {}
@@ -335,13 +383,6 @@ class SessionManager:
 
         time_budget_ms = self._time_budget_ms(resolved_suites, difficulty)
 
-        # A session must outlive its own time budget, or a slow session still
-        # inside its budget vanishes instead of being marked expired.
-        session_ttl = _active_session_lifetime(time_budget_ms)
-        expires_at = datetime.fromtimestamp(
-            now.timestamp() + session_ttl, tz=timezone.utc
-        )
-
         presence_state = None
         issued_client_challenges = client_challenges
         if presence_registration is not None:
@@ -371,7 +412,17 @@ class SessionManager:
                 session_id=session_id,
             )
 
-        # Store session metadata
+        # Generation consumes the reservation but leaves the response budget intact.
+        issued_at = time.time()
+        now = datetime.fromtimestamp(issued_at, tz=timezone.utc)
+        lifetime = _active_session_lifetime(time_budget_ms)
+        session_ttl = lifetime - max(0, int(issued_at - reserved_at))
+        if session_ttl <= math.ceil(time_budget_ms / 1000):
+            raise SessionBusyError(
+                "Generation exhausted the reservation. Start a new session."
+            )
+        expires_at = datetime.fromtimestamp(reserved_at + lifetime, tz=timezone.utc)
+
         session_meta = {
             "session_id": session_id,
             "user_id": user_id,
@@ -380,17 +431,18 @@ class SessionManager:
             "suites": resolved_suites,
             "difficulty": difficulty,
             "status": SessionStatus.CHALLENGES_GENERATED.value,
+            "suite_policy_version": SUITE_POLICY_VERSION,
             "created_at": now.isoformat(),
             "expires_at": expires_at.isoformat(),
             "time_budget_ms": time_budget_ms,
             # The wall-clock budget begins when the server issues challenges,
             # not when the caller chooses to submit its first answer.
-            "start_time": now.timestamp(),
+            "start_time": issued_at,
             # Each novel-reasoning response is timed from the previous round
             # boundary. Using cumulative session age here would force later
             # rounds to look slower and make an AI acceleration signature
             # impossible through the real API.
-            "round_started_at": now.timestamp(),
+            "round_started_at": issued_at,
             "current_round": 0,
             "suites_completed": [],
             "suite_results": {},
@@ -475,11 +527,13 @@ class SessionManager:
         presence_proof: dict[str, Any] | None = None,
         *,
         expected_user_id: str | None = None,
+        received_at: float | None = None,
     ) -> dict[str, Any]:
         """Verify answers for a single-shot suite.
 
         Returns evaluation results. Raises ValueError on invalid state.
         """
+        received_at = time.time() if received_at is None else received_at
         await self._owned_session(session_id, expected_user_id)
         async with self._session_lock(session_id):
             return await self._verify_single_shot(
@@ -488,6 +542,7 @@ class SessionManager:
                 answers,
                 presence_proof,
                 expected_user_id=expected_user_id,
+                received_at=received_at,
             )
 
     async def _verify_single_shot(
@@ -498,6 +553,7 @@ class SessionManager:
         presence_proof: dict[str, Any] | None = None,
         *,
         expected_user_id: str | None = None,
+        received_at: float,
     ) -> dict[str, Any]:
         session = await self._owned_session(session_id, expected_user_id)
 
@@ -507,7 +563,7 @@ class SessionManager:
         ):
             raise ValueError(f"Session not in verifiable state: {session['status']}")
 
-        await self._enforce_time_budget(session)
+        await self._check_submission_time(session, received_at)
 
         if suite not in session["suites"]:
             raise ValueError(f"Suite '{suite}' not in this session")
@@ -543,8 +599,10 @@ class SessionManager:
 
             elapsed_ms = max(
                 0,
-                int((time.time() - float(session["start_time"])) * 1000),
+                int((received_at - float(session["start_time"])) * 1000),
             )
+            # Avoid starting a provider request after the external evaluation cutoff.
+            await self._enforce_time_budget(session)
             result = await evaluate_llm_challenges(
                 evaluation_answers, suite_server, response_time_ms=elapsed_ms
             )
@@ -580,7 +638,7 @@ class SessionManager:
             now_dt = datetime.now(tz=timezone.utc)
             session["status"] = SessionStatus.COMPLETED.value
             session["completed_at"] = now_dt.isoformat()
-            session["ended_at"] = now_dt.timestamp()
+            session["ended_at"] = session["last_received_at"]
             ttl = COMPLETED_SESSION_TTL
         else:
             ttl = self._remaining_active_ttl(session)
@@ -604,6 +662,12 @@ class SessionManager:
             session_id=session_id,
             completed=session["status"] == SessionStatus.COMPLETED.value,
         )
+        if next_challenge:
+            session["action_issued_at"] = time.time()
+            if MULTI_ROUND_SUITE in next_challenge:
+                session["novel_started_at"] = session["round_started_at"] = session[
+                    "action_issued_at"
+                ]
         await self._write_session(session_id, session, ttl)
         if completed:
             # Persistence is the authority for completion. Release quota and
@@ -614,6 +678,7 @@ class SessionManager:
         response = dict(result)
         response["presence"] = response_presence
         response["next_challenge"] = next_challenge
+        response["snapshot"] = public_status(session, response_presence, next_challenge)
         return response
 
     # ---- Multi-Round (Suite 10) ----
@@ -626,11 +691,13 @@ class SessionManager:
         presence_proof: dict[str, Any] | None = None,
         *,
         expected_user_id: str | None = None,
+        received_at: float | None = None,
     ) -> dict[str, Any]:
         """Submit answers for a multi-round challenge round.
 
         Returns round evaluation with feedback. Raises ValueError on invalid state.
         """
+        received_at = time.time() if received_at is None else received_at
         await self._owned_session(session_id, expected_user_id)
         async with self._session_lock(session_id):
             return await self._submit_round_answer(
@@ -639,6 +706,7 @@ class SessionManager:
                 answers,
                 presence_proof,
                 expected_user_id=expected_user_id,
+                received_at=received_at,
             )
 
     async def _submit_round_answer(
@@ -649,6 +717,7 @@ class SessionManager:
         presence_proof: dict[str, Any] | None = None,
         *,
         expected_user_id: str | None = None,
+        received_at: float,
     ) -> dict[str, Any]:
         session = await self._owned_session(session_id, expected_user_id)
 
@@ -661,7 +730,9 @@ class SessionManager:
         ):
             raise ValueError(f"Session not in answerable state: {session['status']}")
 
-        await self._enforce_time_budget(session)
+        await self._check_submission_time(session, received_at)
+        if MULTI_ROUND_SUITE in session["suites_completed"]:
+            raise ValueError("Novel reasoning already completed")
 
         expected_round = session["current_round"] + 1
         if round_num != expected_round:
@@ -684,13 +755,14 @@ class SessionManager:
         # multi-suite sessions), while `_enforce_time_budget` still caps the
         # overall session wall clock. Record each round's duration for curve
         # analysis rather than cumulative session age.
-        answered_at = time.time()
+        answered_at = received_at
         novel_started_at = float(
             session.get("novel_started_at") or session["start_time"]
         )
-        elapsed_ms = max(0.0, (answered_at - novel_started_at) * 1000)
         round_started_at = float(session.get("round_started_at", novel_started_at))
-        round_response_ms = max(0.0, (answered_at - round_started_at) * 1000)
+        if answered_at < round_started_at:
+            raise ValueError("Answer received before round issuance")
+        round_response_ms = (answered_at - round_started_at) * 1000
 
         server_answers = await self.get_session_answers(session_id)
         if server_answers is None:
@@ -700,8 +772,8 @@ class SessionManager:
         time_budget_ms = novel_server.get("time_budget_s", 30) * 1000
         num_rounds = novel_server.get("num_rounds", 3)
 
-        time_exceeded = elapsed_ms > time_budget_ms
-        time_remaining_ms = max(0, int(time_budget_ms - elapsed_ms))
+        suite_deadline = novel_started_at + time_budget_ms / 1000
+        time_exceeded = answered_at > suite_deadline
 
         # Evaluate each challenge for this round
         round_results: dict[str, Any] = {}
@@ -743,7 +815,6 @@ class SessionManager:
         }
         session["round_data"].append(round_record)
         session["current_round"] = round_num
-        session["round_started_at"] = answered_at
 
         # Build feedback
         is_final_round = round_num >= num_rounds
@@ -773,13 +844,8 @@ class SessionManager:
                 now_dt = datetime.now(tz=timezone.utc)
                 session["status"] = SessionStatus.COMPLETED.value
                 session["completed_at"] = now_dt.isoformat()
-                session["ended_at"] = now_dt.timestamp()
+                session["ended_at"] = session["last_received_at"]
 
-        ttl = (
-            COMPLETED_SESSION_TTL
-            if session["status"] == SessionStatus.COMPLETED.value
-            else self._remaining_active_ttl(session)
-        )
         if presence_message is not None:
             if presence_proof is None:
                 raise RuntimeError("Verified presence proof unexpectedly missing")
@@ -807,6 +873,15 @@ class SessionManager:
             session_id=session_id,
             completed=session["status"] == SessionStatus.COMPLETED.value,
         )
+        if session["status"] == SessionStatus.COMPLETED.value:
+            ttl = COMPLETED_SESSION_TTL
+        else:
+            issued_at = time.time()
+            ttl = self._remaining_active_ttl(session, now=issued_at)
+            if next_round_data is not None:
+                session["round_started_at"] = issued_at
+            elif next_challenge:
+                session["action_issued_at"] = issued_at
         await self._write_session(session_id, session, ttl)
         if session["status"] == SessionStatus.COMPLETED.value:
             # Keep the reservation if any presence or persistence step fails.
@@ -815,7 +890,21 @@ class SessionManager:
             await self._delete_session_answers(session_id)
             await self._remove_active_session(session["user_id"], session_id)
 
+        # Grade by receipt, but report what remains after grading and persistence.
+        dispatched_at = time.time()
+        deadline = min(
+            suite_deadline, session["start_time"] + session["time_budget_ms"] / 1000
+        )
+        time_remaining_ms = max(0, int((deadline - dispatched_at) * 1000))
         return {
+            "snapshot": public_status(
+                session,
+                response_presence,
+                {MULTI_ROUND_SUITE: next_round_data}
+                if response_presence and next_round_data
+                else next_challenge,
+                now=dispatched_at,
+            ),
             "round_num": round_num,
             "accuracy": round(avg_accuracy, 4),
             "errors": all_errors[:10],
@@ -932,6 +1021,7 @@ class SessionManager:
         return {
             "session_id": session_id,
             "status": session["status"],
+            "suite_policy_version": session.get("suite_policy_version"),
             "suites_completed": session["suites_completed"],
             "results": results,
             "overall_passed": all_passed,
@@ -992,10 +1082,6 @@ class SessionManager:
                 if suite == MULTI_ROUND_SUITE
                 else f"suite:{suite}"
             )
-            if suite == MULTI_ROUND_SUITE and session.get("current_round", 0) == 0:
-                issued_at = time.time()
-                session["novel_started_at"] = issued_at
-                session["round_started_at"] = issued_at
             return {
                 suite: attach_continuity_challenge(
                     presence,
@@ -1095,6 +1181,41 @@ class SessionManager:
         """Analyze the iteration improvement curve as a behavioral signal."""
         from scripts.engine import IterationCurveAnalyzer
 
+        expected_rounds = int(server_answers.get("num_rounds", len(round_data)))
+        complete_rounds = (
+            expected_rounds > 0
+            and len(round_data) == expected_rounds
+            and [rd.get("round") for rd in round_data]
+            == list(range(1, expected_rounds + 1))
+        )
+        final_accuracy = (
+            float(round_data[-1].get("accuracy", 0.0)) if round_data else 0.0
+        )
+        final_threshold = float(server_answers.get("final_accuracy_threshold", 0.8))
+        final_accuracy_met = final_accuracy >= final_threshold
+        if server_answers.get("curve_policy") == "matched_outputs":
+            curve = IterationCurveAnalyzer.matched_curve(round_data)
+            within_budget = not any(rd.get("time_exceeded") for rd in round_data)
+            return {
+                "passed": complete_rounds
+                and within_budget
+                and final_accuracy_met
+                and curve["outcome"] in {"improved", "sustained_ceiling"},
+                "score": round(final_accuracy, 4),
+                "iteration_curve": curve,
+                "round_data": round_data,
+                "details": {
+                    "signature": curve["outcome"],
+                    "complete_rounds": complete_rounds,
+                    "final_accuracy": round(final_accuracy, 4),
+                    "final_accuracy_threshold": final_threshold,
+                    "final_accuracy_met": final_accuracy_met,
+                    "time_exceeded": not within_budget,
+                },
+                "credential_eligible": True,
+            }
+
+        # Historical unversioned curve fixtures retain their original interpretation.
         # Format round data for the analyzer
         analyzer_rounds = []
         for idx, rd in enumerate(round_data):
@@ -1111,18 +1232,6 @@ class SessionManager:
 
         curve = IterationCurveAnalyzer.analyze_curve(analyzer_rounds)
         pass_threshold = server_answers.get("pass_threshold", 0.65)
-        expected_rounds = int(server_answers.get("num_rounds", len(round_data)))
-        complete_rounds = (
-            expected_rounds > 0
-            and len(round_data) == expected_rounds
-            and [rd.get("round") for rd in round_data]
-            == list(range(1, expected_rounds + 1))
-        )
-        final_accuracy = (
-            float(round_data[-1].get("accuracy", 0.0)) if round_data else 0.0
-        )
-        final_threshold = float(server_answers.get("final_accuracy_threshold", 0.8))
-        final_accuracy_met = final_accuracy >= final_threshold
         passed = bool(
             complete_rounds
             and final_accuracy_met
@@ -1374,10 +1483,12 @@ class SessionManager:
         return params["time_budget_s"] * 1000 + len(resolved_suites) * 30000
 
     @staticmethod
-    def _remaining_active_ttl(session: dict[str, Any]) -> int:
+    def _remaining_active_ttl(
+        session: dict[str, Any], *, now: float | None = None
+    ) -> int:
         """Return a TTL that cannot extend the server-issued absolute expiry."""
         expires_at = datetime.fromisoformat(session["expires_at"])
-        remaining = int(expires_at.timestamp() - time.time())
+        remaining = int(expires_at.timestamp() - (time.time() if now is None else now))
         lifetime = _active_session_lifetime(session.get("time_budget_ms", 0))
         return max(1, min(lifetime, remaining))
 
@@ -1390,7 +1501,7 @@ class SessionManager:
         if start_time is None:
             start_time = datetime.fromisoformat(session["created_at"]).timestamp()
             session["start_time"] = start_time
-        return (now_ts - float(start_time)) * 1000 > float(session["time_budget_ms"])
+        return now_ts > float(start_time) + float(session["time_budget_ms"]) / 1000
 
     async def settle_time_budget(self, session: dict[str, Any]) -> dict[str, Any]:
         """Record an elapsed budget before an owner reads the session.
@@ -1401,6 +1512,14 @@ class SessionManager:
         now_ts = time.time()
         if "time_budget_ms" not in session or not self._budget_elapsed(session, now_ts):
             return session
+        if not self._budget_elapsed(session, now_ts - EXPIRY_SETTLEMENT_DELAY):
+            # A GET must not take the lock or purge answers while a timely
+            # request can still be waiting on the owner check in another worker.
+            return {
+                **session,
+                "status": SessionStatus.EXPIRED.value,
+                "ended_at": now_ts,
+            }
         session_id = session["session_id"]
         try:
             async with self._session_lock(session_id):
@@ -1414,12 +1533,32 @@ class SessionManager:
             # The request holding the lock decides this session's outcome.
             return session
 
-    async def _enforce_time_budget(self, session: dict[str, Any]) -> None:
+    async def _check_submission_time(
+        self, session: dict[str, Any], received_at: float
+    ) -> None:
+        if session.get("suite_policy_version") != SUITE_POLICY_VERSION:
+            raise SessionPolicyError("Scoring policy changed. Start a new session.")
+        if received_at < session.get("action_issued_at", session["start_time"]):
+            raise ValueError("Answer received before challenge issuance")
+        await self._enforce_time_budget(session, received_at)
+        # Distinct suites may arrive in one order and acquire the lock in another.
+        session["last_received_at"] = max(
+            session.get("last_received_at", received_at), received_at
+        )
+
+    async def _enforce_time_budget(
+        self, session: dict[str, Any], received_at: float | None = None
+    ) -> None:
         """Expire sessions whose authoritative wall-clock budget has elapsed."""
-        now_ts = time.time()
+        now_ts = time.time() if received_at is None else received_at
         if not self._budget_elapsed(session, now_ts):
             return
-        await self._expire_session(session, now_ts)
+        # Late submissions never gain time. As with reads, defer destructive
+        # cleanup during the overlap window. Provider cutoffs remain immediate.
+        if received_at is None or self._budget_elapsed(
+            session, now_ts - EXPIRY_SETTLEMENT_DELAY
+        ):
+            await self._expire_session(session, now_ts)
         raise ValueError("Session time budget exceeded")
 
     async def _expire_session(self, session: dict[str, Any], now_ts: float) -> None:

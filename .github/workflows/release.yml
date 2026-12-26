@@ -21,7 +21,7 @@ jobs:
 
   prepare-release:
     name: Prepare exact release bundle
-    needs: [validate-candidate, reproducibility, render-drift]
+    needs: [validate-candidate, reproducibility]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -58,11 +58,10 @@ jobs:
         with:
           name: distribution-reproducibility-${{ github.sha }}
           path: dist/
-      - name: Download provider drift receipt
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
-        with:
-          name: render-drift-${{ github.sha }}
-          path: dist/
+      - name: Prepare candidate assurance index before any publication
+        run: |
+          python scripts/build_release_manifest.py --prepare-evidence \
+            --source-sha "$GITHUB_SHA" --tag "$GITHUB_REF_NAME"
       - name: Validate release distributions and build SBOM
         run: |
           python -m pip install --require-hashes \
@@ -131,40 +130,6 @@ jobs:
         with:
           name: distribution-reproducibility-${{ github.sha }}
           path: output/evidence/DISTRIBUTION-REPRODUCIBILITY.json
-          if-no-files-found: error
-          retention-days: 90
-
-  render-drift:
-    name: Render configuration drift gate
-    needs: validate-candidate
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
-        with:
-          python-version: "3.11"
-      - name: Install parser
-        run: >-
-          python -m pip install --require-hashes
-          -r requirements-drift-lock.txt
-      - name: Compare provider with reviewed contract
-        env:
-          RENDER_API_TOKEN: ${{ secrets.RENDER_API_TOKEN }}
-          RENDER_SECRET_FINGERPRINTS: ${{ secrets.RENDER_SECRET_FINGERPRINTS }}
-        run: |
-          test -n "$RENDER_API_TOKEN"
-          test -n "$RENDER_SECRET_FINGERPRINTS"
-          printf '%s' "$RENDER_API_TOKEN" \
-            | python scripts/check_render_drift.py --token-stdin \
-                --output output/evidence/RENDER-CONFIGURATION-DRIFT.json
-      - name: Upload drift receipt
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: render-drift-${{ github.sha }}
-          path: output/evidence/RENDER-CONFIGURATION-DRIFT.json
           if-no-files-found: error
           retention-days: 90
 
@@ -241,7 +206,7 @@ jobs:
           async def smoke():
               params = StdioServerParameters(
                   command=sys.executable,
-                  args=["-m", "mettle.mcp_server"],
+                  args=["-I", "-m", "mettle.mcp_server"],
                   env={**os.environ, "METTLE_API_URL": "https://mettle.sh/api"},
               )
               async with stdio_client(params) as (read, write):
@@ -317,7 +282,7 @@ jobs:
           path: dist/
       - name: Bind and checksum the complete release
         run: |
-          python scripts/build_release_manifest.py \
+          python scripts/build_release_manifest.py --require-evidence \
             --source-sha "$GITHUB_SHA" --tag "$GITHUB_REF_NAME"
           (cd dist && shasum -a 256 ./* > SHA256SUMS)
           (cd dist && shasum -a 256 --check SHA256SUMS)
@@ -333,51 +298,3 @@ jobs:
             --verify-tag \
             --title "METTLE ${GITHUB_REF_NAME#v}" \
             --notes-file dist/RELEASE-NOTES.md
-
-  deploy-render-production:
-    name: Promote exact release commit to Render
-    needs: [publish-github-release, render-drift]
-    runs-on: ubuntu-latest
-    # Two 30-minute promotions plus two 30-minute recovery waits and receipt headroom.
-    timeout-minutes: 150
-    environment:
-      name: production
-      url: https://mettle.sh
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
-        with:
-          python-version: "3.11"
-      - name: Install the hash-verified deployment parser
-        run: >-
-          python -m pip install --require-hashes
-          -r requirements-drift-lock.txt
-      - name: Promote the immutable tag commit
-        env:
-          RENDER_API_TOKEN: ${{ secrets.RENDER_API_TOKEN }}
-        run: |
-          test -n "$RENDER_API_TOKEN"
-          printf '%s' "$RENDER_API_TOKEN" \
-            | python -m scripts.deploy_render_release --token-stdin \
-                --source-revision "$GITHUB_SHA" \
-                --tag "$GITHUB_REF_NAME" \
-                --output output/evidence/RENDER-PRODUCTION-PROMOTION.json
-      - name: Upload production promotion evidence
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: render-production-${{ github.sha }}
-          path: output/evidence/RENDER-PRODUCTION-PROMOTION.json
-          if-no-files-found: error
-          retention-days: 90
-      - name: Attach successful promotion receipt to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh release upload "$GITHUB_REF_NAME"
-          output/evidence/RENDER-PRODUCTION-PROMOTION.json
-          --clobber

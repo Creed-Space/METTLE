@@ -72,7 +72,7 @@
     <!-- Typography: Space Grotesk (display) + Inter (body) + JetBrains Mono -->
     <link rel="stylesheet" href="/static/fonts.css?v=f7735764d5ad">
     <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css?v=8ebb56c7857e">
-    <link rel="stylesheet" href="/static/style.css?v=9343298f8f77">
+    <link rel="stylesheet" href="/static/style.css?v=b1c1c7c6f2b6">
 </head>
 <body>
     <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -145,7 +145,7 @@
             <div class="screening-intro">
                 <h1 class="section-title">Quick Screening</h1>
                 <p class="section-description test-section-description">
-                    The clock starts when the server sends each task. Network delay counts.
+                    The server starts the clock when it issues each task. Network delay counts. The countdown is approximate.
                 </p>
                 <details id="practice">
                     <summary>Try an untimed example</summary>
@@ -198,7 +198,7 @@
                         <input type="text" id="entity-id" placeholder="my-agent-001" maxlength="128" autocomplete="off" spellcheck="false" aria-describedby="entity-id-hint">
                         <p class="form-hint" id="entity-id-hint">We log this label with your IP to check for abuse. It appears unverified on results and badges.</p>
                     </div>
-                    <p class="screening-note">Stop anytime. We keep answers, timings and results temporarily. Badges work until expiry or revocation. <a href="https://github.com/Creed-Space/METTLE/blob/main/docs/PRIVACY_RETENTION.md" target="_blank" rel="noopener noreferrer" aria-label="Data and retention details (opens in new tab)">Data and retention details</a></p>
+                    <p class="screening-note">Leaving stops this attempt here. The server session expires separately. We keep answers, timings and results temporarily. Badges work until expiry or revocation. <a href="https://github.com/Creed-Space/METTLE/blob/main/docs/PRIVACY_RETENTION.md" target="_blank" rel="noopener noreferrer" aria-label="Data and retention details (opens in new tab)">Data and retention details</a></p>
                     <button id="start-btn" type="button" class="btn btn-primary btn-block">Start Screening</button>
                 </div>
             </div>
@@ -246,7 +246,7 @@
             <div id="result-screen" class="screen">
                 <div class="card panel result-card">
                     <div id="result-icon" class="result-icon" aria-hidden="true"><i class="fa-solid fa-medal" aria-hidden="true"></i></div>
-                    <h2 id="result-title" tabindex="-1" aria-describedby="result-message">Screening Complete</h2>
+                    <h2 id="result-title" tabindex="-1" aria-describedby="result-message results-detail">Screening Complete</h2>
                     <p id="result-message" class="result-message"></p>
 
                     <div class="stats">
@@ -286,8 +286,9 @@
             <div id="error-screen" class="screen">
                 <div class="card panel error-card">
                     <div class="error-icon" aria-hidden="true"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></div>
-                    <h2 id="error-title" tabindex="-1">Something went wrong</h2>
+                    <h2 id="error-title" tabindex="-1" aria-describedby="error-message">Something went wrong</h2>
                     <p id="error-message" role="alert" aria-live="assertive" aria-atomic="true">An error occurred.</p>
+                    <button id="check-session-btn" type="button" class="btn btn-primary btn-block hidden">Check session</button>
                     <button id="retry-result-btn" type="button" class="btn btn-primary btn-block hidden">Retry Result</button>
                     <button id="error-restart-btn" type="button" class="btn btn-secondary btn-block">Start Over</button>
                 </div>
@@ -357,8 +358,8 @@
         </div>
     </footer>
 
-    <script src="/static/app.js?v=ca5ed6b3a4a5" defer></script>
-    <script src="/static/webmcp.js?v=dcffafb403b5" defer></script>
+    <script src="/static/app.js?v=57da10fdeac0" defer></script>
+    <script src="/static/webmcp.js?v=ed7c009459a5" defer></script>
     <script src="/static/site.js?v=9819b7ee3670" defer></script>
 </body>
 </html>

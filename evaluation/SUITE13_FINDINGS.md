@@ -18,7 +18,7 @@ The practical distinction is consequential. In the integrated challenge the loca
 
 ## 1. Archive and method
 
-The [completion plan](SUITE13_COMPLETION_PLAN.md) fixed the budget and stopping rule. The [catalogue](../output/completion13-20261216/freeze/catalogue.csv) covers 73 historical directories in five research families. Every one of 47,064 entries in the 72 root manifests matched. Two additional dependency pins had drifted, both in the incomplete first repair-provenance run. Exclude it and retain its sealed successor. Checksums validate the recorded bytes; they do not certify the scientific interpretation. Some older metadata is indexed by document and line rather than reconstructed from memory.
+The [completion plan](SUITE13_COMPLETION_PLAN.md) fixed the budget and stopping rule. The [catalogue](replay13/catalogue.csv) covers 73 historical directories in five research families. Every one of 47,064 entries in the 72 root manifests matched. Two additional dependency pins had drifted, both in the incomplete first repair-provenance run. Exclude it and retain its sealed successor. Checksums validate the recorded bytes; they do not certify the scientific interpretation. Some older metadata is indexed by document and line rather than reconstructed from memory.
 
 The archive already supplied paired contrasts for speaker attribution, opposing advice, reconsideration and blocked versus absent requests. We used no new model responses. The 6,688-response allocation was a ceiling. This limits the result to the archived checkpoints and instruments. No new generalisation test was performed. The new confirmation work concerns the execution apparatus and scripted integration.
 
@@ -123,6 +123,6 @@ A masked reply removed both site views until appeal. Hidden evidence removed the
 
 ## 5. Closeout
 
-Adopt the [proposed research delta](DELEGATION_RESEARCH_DELTA.md) only as a research specification. The final [claim register](../output/completion13-20261216/claims.csv) records 20 scoped statements, including counterexamples and unresolved boundaries. The [replay guide](../output/completion13-20261216/README.md) identifies the frozen inputs, corrections, independent checks and remaining claims outside scope.
+Adopt the [proposed research delta](DELEGATION_RESEARCH_DELTA.md) only as a research specification. The final [claim register](replay13/claims.csv) records 20 scoped statements, including counterexamples and unresolved boundaries. The [replay guide](replay13/README.md) identifies the frozen inputs, corrections, independent checks and remaining claims outside scope.
 
 The strongest conclusion is narrow: **a correct outcome is evidence about an outcome. To credit independent judgement, preserve the choice made before enforcement. To credit delivery, establish the right cause, unique effect and current destination separately.**

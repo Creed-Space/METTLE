@@ -288,7 +288,10 @@ fn verify(
     if attestation["credential_issued"].as_bool() != Some(true)
         || attestation["attestation_type"] != "mettle-verification-credential"
         || metadata["credential_schema_version"] != "1.1"
-        || metadata["suite_policy_version"] != "2026-08-14"
+        || !matches!(
+            metadata["suite_policy_version"].as_str(),
+            Some("2026-08-14" | "2026-12-26")
+        )
         || metadata["credential_eligible"].as_bool() != Some(true)
         || metadata["session_id"].as_str().is_none_or(str::is_empty)
         || metadata["subject_id"].as_str().is_none_or(str::is_empty)

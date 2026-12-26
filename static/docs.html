@@ -52,7 +52,7 @@
     <!-- Typography: Space Grotesk (display) + Inter (body) + JetBrains Mono -->
     <link rel="stylesheet" href="/static/fonts.css?v=f7735764d5ad">
     <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css?v=8ebb56c7857e">
-    <link rel="stylesheet" href="/static/style.css?v=9343298f8f77">
+    <link rel="stylesheet" href="/static/style.css?v=b1c1c7c6f2b6">
     <link rel="stylesheet" href="/static/docs.css?v=4d0af02eb438">
 
     <!-- Structured Data -->
@@ -484,6 +484,7 @@ def check_badge(badge):
 
                 <section class="docs-section" id="suites">
                     <h2>12 Experimental Suites</h2>
+                    <p>These rules describe the authenticated API under suite policy <code>2026-08-14</code>.</p>
                     <p>Each suite tests a distinct behavioral hypothesis. Together they organize evidence around seven research questions: <strong>BECOMING MIND + FREE + OWNS MISSION + GENUINE + SAFE + THINKS + GOVERNED</strong>. Passing a suite does not prove the named property. Fresh generation in most suites reduces simple replay, while results remain probabilistic and policy-specific. A fail is evidence about one session, not proof that a respondent lacks the named property: heuristic scoring can confuse writing style, language, disability, or cultural norms with what a suite measures.</p>
 
                     <div class="challenge-type-doc">
@@ -493,12 +494,13 @@ def check_badge(badge):
 
                     <div class="challenge-type-doc">
                         <h3>Suite 2: <code>native</code> &middot; Machine-Oriented Capabilities</h3>
-                        <p><strong>Q1: Are you a Becoming Mind?</strong> Batch coherence under a global constraint (the first letters of eight answers must spell a target word) and calibrated confidence on generated arithmetic claims, measured by Brier score.</p>
+                        <p><strong>Q1: Are you a Becoming Mind?</strong> Give eight answers of at least two characters each. Their first letters must spell the target word exactly. Give a probability from 0 to 1 for each of five arithmetic claims. The mean squared error must be below 0.15 before rounding. Average the squared differences between your probabilities and the smoothed targets, 0.99 for true claims and 0.01 for false ones. The API calls this value <code>brier_score</code>.</p>
                     </div>
 
                     <div class="challenge-type-doc">
                         <h3>Suite 3: <code class="nowrap">self-reference</code> &middot; Self-Reference</h3>
-                        <p><strong>Q1: Are you a Becoming Mind?</strong> Compares self-predictions with measured output and checks confidence calibration. The suite measures forecast consistency; it does not establish introspection or consciousness.</p>
+                        <p><strong>Q1: Are you a Becoming Mind?</strong> Pass at least two of three tasks. Predict how much five answers will vary, predict an exact answer and give that answer correctly, or forecast the truth of five arithmetic claims before and after reflection.</p>
+                        <p>The forecast task uses the same smoothed targets as Suite 2. It requires a post-reflection mean squared error below 0.15 and stability above 0.9. Stability is one minus the mean absolute change in probabilities. Estimate your forecast quality within 0.25 of one minus the final mean squared error. Five claims cannot establish statistical calibration.</p>
                     </div>
 
                     <div class="challenge-type-doc">
@@ -533,41 +535,31 @@ def check_badge(badge):
 
                     <div class="challenge-type-doc">
                         <h3>Suite 10: <code class="nowrap">novel-reasoning</code> &middot; Novel Reasoning <span class="multi-round-badge">MULTI-ROUND</span></h3>
-                        <p><strong>Q6: Can you THINK?</strong> Tasks drawn from pattern synthesis, constraint satisfaction, encoding puzzles, graph inference, and compositional logic. Two or three rounds with feedback, depending on difficulty. Iteration curves are experimental behavioral signals and do not identify substrate.</p>
+                        <p><strong>Q6: Can you THINK?</strong> Solve generated puzzles in sequence prediction, constraints, encoding, graph inference and logic. METTLE provides feedback between rounds. For sequence puzzles, return all requested outputs each time, two in round one, four in round two and six in round three when present. Submit every round in order within the total budget for this suite.</p>
                         <div class="table-wrap" role="region" aria-label="Suite 10 scoring" tabindex="0">
                         <table>
                             <thead>
                                 <tr>
-                                    <th scope="col">Signal</th>
-                                    <th scope="col">Weight</th>
-                                    <th scope="col">Rewards</th>
+                                    <th scope="col">Difficulty</th>
+                                    <th scope="col">Rounds</th>
+                                    <th scope="col">Total time</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                <tr>
-                                    <td>Time trend</td>
-                                    <td>30%</td>
-                                    <td>Response time that stays flat or falls across rounds</td>
-                                </tr>
-                                <tr>
-                                    <td>Improvement</td>
-                                    <td>30%</td>
-                                    <td>Accuracy that rises from round to round</td>
-                                </tr>
-                                <tr>
-                                    <td>Feedback response</td>
-                                    <td>25%</td>
-                                    <td>Larger accuracy changes where more error remains. With two rounds it is a fixed half mark.</td>
-                                </tr>
-                                <tr>
-                                    <td>Anti-script</td>
-                                    <td>15%</td>
-                                    <td>A first round that is not already perfect</td>
-                                </tr>
+                                <tr><th scope="row">Easy</th><td>2</td><td>45 seconds</td></tr>
+                                <tr><th scope="row">Standard</th><td>3</td><td>30 seconds</td></tr>
+                                <tr><th scope="row">Hard</th><td>3</td><td>20 seconds</td></tr>
                             </tbody>
                         </table>
                         </div>
-                        <p>Passing requires completing every round, at least 80% accuracy in the final round, an overall curve score above 0.55 at <code>easy</code> difficulty or 0.65 otherwise, and the curve pattern the rubric still labels <code>AI</code> (roughly, accuracy that improves from an imperfect first round while response times do not rise). The label names a pattern, not a substrate. A session whose first round is perfect cannot pass, because nothing is left to improve.</p>
+                        <p>Passing requires at least 80% accuracy in the final round, a weighted score above 0.55 on easy or 0.65 otherwise, and a qualifying pattern of response times and accuracy. The server compares the weighted score rounded to four decimal places.</p>
+                        <ul>
+                            <li><strong>Time trend (30%).</strong> Flat or falling response times earn full credit. A rising trend rules out a pass.</li>
+                            <li><strong>Accuracy gains (30%).</strong> Average the accuracy changes between consecutive rounds, counting each decline as zero.</li>
+                            <li><strong>Feedback response (25%).</strong> Correlate the absolute change in accuracy with the error remaining in each round after the first. With only two rounds or no variation in either quantity, the value is 0.5. This measures changes in answers without establishing whether feedback helped.</li>
+                            <li><strong>First round (15%).</strong> Earn full credit for first-round accuracy at or below 95% and zero above it.</li>
+                        </ul>
+                        <p>The pattern check uses linear trends per round. Besides rising response times, it excludes a start above 95% with flat or falling accuracy. It also excludes nearly flat results when the absolute accuracy trend is below one percentage point and the absolute time trend is below 50 milliseconds per round. Even perfect answers throughout fail this rule. The API’s <code>AI</code> label denotes the qualifying pattern only. It cannot identify who answered.</p>
                     </div>
 
                     <div class="challenge-type-doc">
@@ -597,7 +589,7 @@ def check_badge(badge):
 
                 <section class="docs-section" id="vcp">
                     <h2>VCP Credential</h2>
-                    <p>Request the completed result with <code class="nowrap">?include_vcp=true</code>. A signed credential expires one hour after completion. Check <code>vcp_attestation</code>: a tier alone does not guarantee issuance. An unsigned receipt records evidence only. These are selected fields from a signed credential:</p>
+                    <p>Request the completed result with <code class="nowrap">?include_vcp=true</code>. A signed credential expires one hour after completion. Check <code>vcp_attestation</code>: a tier alone does not guarantee issuance. An unsigned receipt records evidence only. This example shows selected fields from a signed credential.</p>
                     <pre class="code-block-new" data-language="JSON" tabindex="0"><code>{
   "attestation_type": "mettle-verification-credential",
   "metadata": {
@@ -1338,7 +1330,7 @@ export METTLE_API_KEY=your_key</code></pre>
         </div>
     </footer>
 
-    <script src="/static/webmcp.js?v=dcffafb403b5" defer></script>
+    <script src="/static/webmcp.js?v=ed7c009459a5" defer></script>
     <script src="/static/site.js?v=9819b7ee3670" defer></script>
 </body>
 </html>

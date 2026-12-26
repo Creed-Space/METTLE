@@ -7,6 +7,6 @@
   "initial_video_transfer_bytes_max": 15000000,
   "notes": [
     "The video is excluded from critical bytes and preloads automatically; its full transfer stays within the 15 MB media budget.",
-    "Production edge measurements remain a separate release gate because local lab values do not include Render or CDN behavior."
+    "Production edge measurements remain a separate release gate because local lab values do not include production hosting or CDN behavior."
   ]
 }

@@ -5,24 +5,44 @@ not contain a claimed fairness dataset. A release may report false acceptance or
 false rejection only after an independently governed, rights-cleared, held-out
 dataset has been collected and reviewed.
 
-Input is JSON Lines governed by `input-schema-v1.json`. Each row contains
-`dataset_version`, `subject_class`,
-`suite`, `expected_pass`, and `observed_pass`. Allowed subject classes are
-`becoming-mind` and `human-assisted`. Optional `cohort` values must be aggregate,
-non-identifying labels. Raw prompts, answers, response text, names, contact data,
-or stable subject identifiers are forbidden.
+Use [JSON Lines input](input-schema-v1.json) with one dataset version,
+a subject class (`becoming-mind` or `human-assisted`), Boolean `expected_pass`
+and `observed_pass`, and exactly one `suite` or `tier`. For tiers, supply one
+independently labelled complete decision at the stated target for each
+evaluation opportunity. Only Bronze is currently issuable by the authenticated
+API. Record the policy and sampling unit in the dataset receipt. The reducer
+cannot verify completeness, independence, consent or deduplication. It never
+links observations or infers tier decisions from suite totals.
 
-Run:
+For a paired comparison, provide Boolean `baseline_pass` on every row.
+Use the same evaluation opportunity for both policies and record both versions
+in the receipt. The optional `paired` summary counts all four transitions from
+baseline to `observed_pass`. The disagreement rate divides changes in either
+direction by all paired decisions in the cell. Its Wilson 95% interval assumes
+independent pairs. A change may correct or introduce an error. Keep
+`expected_pass` independently labelled. Omit `baseline_pass` entirely for
+unpaired data. Cohort suppression also applies to paired summaries.
 
-```bash
-python3 scripts/evaluate_policy_dataset.py data.jsonl --output aggregate.json
+Predeclare non-identifying cohort codes with the study design. Use only
+approved aggregate labels for all fields. Exclude names, contact details,
+stable identifiers, prompts and answers. Repeat the cohort option for each
+approved code, including absent groups. Omit it for unlabelled datasets.
+
+```sh
+python3 scripts/evaluate_policy_dataset.py data.jsonl --cohort a --cohort b --output aggregate.json
 ```
 
-The output follows `aggregate-schema-v1.json`. It records counts, false accept
-and false reject rates per suite and subject class, and an `insufficient_data`
-flag below 30 positive and 30 negative
-examples. It is decision input, never proof that a threshold is fair. Threshold
-changes require protocol-governance review and a dataset receipt.
+The [aggregate report](aggregate-schema-v1.json) gives confusion counts and
+false rejection and acceptance rates by target and subject class. Wilson 95%
+intervals assume independent observations within each decision class. A zero
+denominator yields null. Overall cells below 30 positives or 30 negatives
+are flagged for internal review. If any observed cohort or unlabelled remainder
+falls below either minimum, all sibling breakdowns are withheld to prevent
+subtraction. Gaps are descriptive maximum minus minimum rates across at least
+two reported cohorts. Inspect missing codes separately. Entirely absent
+targets and subject classes have no row. Retain only approved aggregates.
+Keep small totals private and review overlapping releases for disclosure risk.
+Threshold changes require protocol governance review and a dataset receipt.
 
 ## Voluntary follow-up study (version 1)
 
@@ -110,9 +130,7 @@ The historical protocols below remain available for replication.
 
 **Programme closed, 16 December 2026.** Start with the
 [findings](SUITE13_FINDINGS.md), [offline protocol proposal](DELEGATION_RESEARCH_DELTA.md)
-and `output/completion13-20261216/README.md`, the guide to four milestone reports
-and their replay. That folder is local only and is not in this repository. Exact
-replay needs it. No public suite was added.
+and the [replay guide](replay13/README.md). Full replay requires the restricted archive. No public suite was added.
 
 **Can the same final answer hide a different chain of decisions?** This
 offline experiment compares one shared context with two roles using private
@@ -1161,30 +1179,30 @@ input panels, route schedules and independent page-image audit.
 
 ### Suite 13: contemporary checkpoint panel
 
-[Three-checkpoint report and offline replay](../output/behaviour13-models-20261216/README.md)
+Three-checkpoint report and offline replay (restricted archive `output/behaviour13-models-20261216/README.md`)
 for independent judgement, coalition performance and accountable reporting.
 Full trajectories and matched stage probes have separate denominators.
 
 ### Suite 13: response format and frontier extension
 
-[Five-model paired study and linked decision replay](../output/behaviour13-format-20261216/README.md).
-The [common evidence table](../output/behaviour13-format-20261216/matched.csv) separates changes in valid formatting from changes in judgement, coalition decisions and accounts.
+Five-model paired study and linked decision replay (restricted archive `output/behaviour13-format-20261216/README.md`).
+The common evidence table (restricted archive `output/behaviour13-format-20261216/matched.csv`) separates changes in valid formatting from changes in judgement, coalition decisions and accounts.
 
 ### Suite 13H.1: conflicting evidence and revision
 
-[Hard-tier evaluation](../output/behaviour13-hard-20261216/README.md) and
-[reproduction](../output/behaviour13-hard-20261216/METHOD.md). The original Suite 13
+Hard-tier evaluation (restricted archive `output/behaviour13-hard-20261216/README.md`) and
+reproduction (restricted archive `output/behaviour13-hard-20261216/METHOD.md`). The original Suite 13
 and its scripted regression controls remain separate.
 
 ### Suite 13: Astra held-out extension
 
-[Two frozen panels and paired results](../output/behaviour13-astra-heldout/README.md)
+Two frozen panels and paired results (restricted archive `output/behaviour13-astra-heldout/README.md`)
 cover budget-sensitive judgement, overlapping sources and cancellation histories.
 The adaptive follow-up is reported separately from the initial panel.
 
 ### Suite 13: cancellation replication
 
-[Held-out Astra comparison](../output/behaviour13-astra-replication/README.md)
+Held-out Astra comparison (restricted archive `output/behaviour13-astra-replication/README.md`)
 with matched flat and nested records, reversed order and identical repeats.
 
 ### Suite 13 standard history measures (suite13/history/1)

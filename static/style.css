@@ -66,7 +66,7 @@ code, pre, kbd, .badge, .challenge-prompt, #practice-prompt strong, #answer-inpu
 .nowrap { white-space: nowrap; }
 a { color: var(--accent-bright); text-decoration: none; transition: color 0.15s ease; }
 a:hover { color: var(--accent-soft); }
-.section-description a, .spec-dl a { text-decoration: underline; text-underline-offset: 0.18em; }
+.section-description a, .spec-dl a, .curve-criteria a { text-decoration: underline; text-underline-offset: 0.18em; }
 main, main :is(a, button, input, summary, pre, [tabindex]) { scroll-margin-top: 76px; }
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 3px; }
 /* Scripts and the skip link move focus here to set the reading position; there is nothing to operate. */
@@ -814,23 +814,14 @@ html:not(.js-site) #suites-grid { margin-top: 2rem; }
     font-weight: 500;
     color: var(--ink-muted);
 }
-.curve-legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; }
-.curve-legend span { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--ink-muted); }
-.curve-swatch { width: 10px; height: 2px; background: var(--accent-bright); }
-.curve-swatch--lat { background: none; width: 15px; border-bottom: 2px dashed var(--secondary-ink); }
 .curve-svg { width: 100%; height: auto; display: block; }
 html.js-reveal .curve-path-acc { stroke-dasharray: 100; stroke-dashoffset: 100; }
-html.js-reveal .curve-path-lat { opacity: 0; }
 html.js-reveal .scroll-reveal.visible .curve-path-acc {
     stroke-dashoffset: 0;
     transition: stroke-dashoffset 1.1s var(--ease) 0.15s;
 }
-html.js-reveal .scroll-reveal.visible .curve-path-lat {
-    opacity: 1;
-    transition: opacity 0.55s var(--ease) 0.32s;
-}
 
-.weight-strip {
+.curve-criteria {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1px;
@@ -840,16 +831,9 @@ html.js-reveal .scroll-reveal.visible .curve-path-lat {
     overflow: hidden;
     margin-top: 1.5rem;
 }
-.weight-cell { background: var(--bg); padding: 0.8rem 0.95rem; }
-.weight-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.25rem; margin-bottom: 0.35rem; }
-.weight-name { font-size: 0.875rem; font-weight: 600; color: var(--ink); }
-.weight-pct { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 0.75rem; font-weight: 700; color: var(--accent-bright); }
-.weight-meter { height: 2px; background: rgba(255, 255, 255, 0.08); border-radius: 2px; overflow: hidden; margin-bottom: 0.45rem; }
-.weight-meter-bar { display: block; height: 100%; background: var(--accent-bright); border-radius: 2px; }
-.weight-meter-bar[data-pct="30"] { width: 30%; }
-.weight-meter-bar[data-pct="25"] { width: 25%; }
-.weight-meter-bar[data-pct="15"] { width: 15%; }
-.weight-desc { font-size: 0.75rem; color: var(--ink-muted); line-height: 1.45; }
+.curve-criteria > div { background: var(--bg); padding: 0.8rem 0.95rem; }
+.curve-criteria dt { color: var(--accent-bright); font-weight: 600; margin-bottom: 0.35rem; }
+.curve-criteria dd { font-size: 0.875rem; color: var(--ink-muted); line-height: 1.5; }
 
 /* CLI Terminal */
 .terminal-window { overflow: hidden; background: var(--inset); }
@@ -1095,8 +1079,8 @@ html.js-reveal .scroll-reveal.visible .curve-path-lat {
 .result-message, #error-message { max-width: 54ch; margin-inline: auto; overflow-wrap: anywhere; }
 #error-screen { max-width: 35rem; margin-inline: auto; }
 #error-screen .btn { max-width: 24rem; display: flex; margin-inline: auto; }
-#error-screen #retry-result-btn.hidden { display: none; }
-#retry-result-btn { margin-bottom: 0.75rem; }
+#error-screen #check-session-btn.hidden, #error-screen #retry-result-btn.hidden { display: none; }
+#check-session-btn, #retry-result-btn { margin-bottom: 0.75rem; }
 
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 1rem; padding-block: 0.5rem; line-height: 1.25; border-block: 1px solid var(--border-strong); }
 .stats > * { padding: 0.5rem; }
@@ -1128,6 +1112,7 @@ html.js-reveal .scroll-reveal.visible .curve-path-lat {
 .results-detail { text-align: left; margin-bottom: 1.75rem; display: flex; flex-direction: column; gap: 0.5rem; }
 .results-detail:empty { display: none; }
 .result-item { display: grid; grid-template-columns: 1fr auto auto; gap: 0.45rem 1rem; align-items: center; padding-block: 0.375rem; font-size: 0.875rem; }
+.result-item .miss-reason { grid-column: 1 / -1; order: 4; text-align: left; }
 .result-item .type { font-weight: 500; text-transform: capitalize; overflow-wrap: anywhere; }
 .result-item .time { color: var(--ink-muted); font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 0.75rem; }
 .result-item .status { font-family: var(--font-mono); font-size: 0.75rem; font-weight: 700; padding: 0.15rem 0.55rem; border-radius: var(--r-sm); }
@@ -1338,7 +1323,7 @@ html.js-reveal .scroll-reveal.visible .curve-path-lat {
     .section { padding: 3rem 0; }
     .curve-panel { padding: 1rem 0.75rem; }
     .video-play-btn { font-size: 1.125rem; padding-left: 3px; }
-    .weight-strip, .difficulty-cards { grid-template-columns: 1fr; }
+    .curve-criteria, .difficulty-cards { grid-template-columns: 1fr; }
     .card { padding: 1.5rem; }
     .challenge-prompt { font-size: 1.0625rem; padding: 1rem; }
     .stat-value { font-size: 1.5rem; }
@@ -1382,7 +1367,6 @@ html.js-reveal .scroll-reveal.visible .curve-path-lat {
     }
     html.js-reveal .scroll-reveal, .scroll-reveal { opacity: 1; transform: none; transition: none; }
     html.js-reveal .curve-path-acc { stroke-dasharray: none; stroke-dashoffset: 0; }
-    html.js-reveal .curve-path-lat { opacity: 1; }
     ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
     *, *::before, *::after {
         animation-delay: 0ms !important;
@@ -1396,9 +1380,9 @@ html.js-reveal .scroll-reveal.visible .curve-path-lat {
 /* High-contrast modes remove author backgrounds. Anything drawn with one, and every
    selected state shown by one, needs a system colour to stay visible. */
 @media (forced-colors: active) {
-    .curve-swatch, .hamburger span, .is-paused .typewriter-pause::before { forced-color-adjust: none; }
+    .hamburger span, .is-paused .typewriter-pause::before { forced-color-adjust: none; }
     .hamburger span { background: ButtonText; }
-    .nav-link.active::after, .reading-progress, .weight-meter-bar, .progress-fill, .timer-fill, .result-bar-fill {
+    .nav-link.active::after, .reading-progress, .progress-fill, .timer-fill, .result-bar-fill {
         forced-color-adjust: none;
         background: CanvasText !important;
     }
@@ -1412,11 +1396,9 @@ html.js-reveal .scroll-reveal.visible .curve-path-lat {
     *, ::before, ::after { animation: none !important; transition: none !important; }
     html.js-reveal .scroll-reveal { opacity: 1; transform: none; }
     html.js-reveal .curve-path-acc { stroke-dasharray: none; stroke-dashoffset: 0; }
-    html.js-reveal .curve-path-lat { opacity: 1; }
     .hero-typewriter, .suite-filter-status, .badge-container, .btn { display: none; }
     .curve-svg text { fill: var(--ink); }
     .curve-path-acc { stroke: var(--accent-bright); }
-    .curve-path-lat { stroke: var(--secondary-ink); }
     .suite-tools, .page-index, .hero-mark, .about-mark, .suite-slot h3::after { display: none; }
     .suite-slot[hidden] { display: block; }
     h2, h3, .section-description { break-after: avoid; }
@@ -1426,7 +1408,6 @@ html.js-reveal .scroll-reveal.visible .curve-path-lat {
     .hero-subtitle, .hero-question { max-width: none; }
     .container, .about-content { max-width: none; padding-inline: 0; }
     #transcript .transcript-copy { max-height: none; }
-    .curve-swatch { print-color-adjust: exact; }
     .about-hero .container { min-height: 0; padding: 0 0 1rem; }
     .hero-heading .highlight { font-size: inherit; display: inline; }
     .section { padding: 1rem 0; }

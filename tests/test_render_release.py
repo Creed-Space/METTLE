@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import http.client
-import inspect
 import urllib.error
 from pathlib import Path
 from typing import Any
@@ -583,14 +582,11 @@ def test_queued_retry_waits_for_a_new_deployment_id(
     assert observations == {"api": 2, "mcp": 2}
 
 
-def test_production_job_reserves_time_for_both_promotions_and_rollbacks() -> None:
+def test_release_no_longer_promotes_or_rolls_back_render() -> None:
     workflow = yaml.safe_load(
         (
             Path(__file__).resolve().parents[1] / ".github/workflows/release.yml"
         ).read_text()
     )
-    operation_seconds = (
-        inspect.signature(release.promote_release).parameters["timeout_seconds"].default
-    )
-    job_minutes = workflow["jobs"]["deploy-render-production"]["timeout-minutes"]
-    assert job_minutes * 60 >= 4 * operation_seconds + 15 * 60
+    assert "deploy-render-production" not in workflow["jobs"]
+    assert "render-drift" not in workflow["jobs"]

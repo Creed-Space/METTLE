@@ -26,8 +26,9 @@ Credential schema `1.0`, suite policy `2026-08-12`, and envelopes omitting those
 version fields were also rejected as an urgent security exception on
 2026-08-14. Those credentials were issued under the solver-exposed policy and
 cannot be safely interpreted as current evidence merely because their issuer
-signature remains valid. Schema `1.1` with policy `2026-08-14` is the migration
-target. No compatibility shim may bypass its JTI, signed status, identity
+signature remains valid. Schema `1.1` with policy `2026-08-14` was the migration
+target. The [2026-12-26 candidate](POLICY_2026-12-26.md) retains verification
+of that policy through the longest signed lifetime plus rotation overlap. No compatibility shim may bypass its JTI, signed status, identity
 binding, or current-policy requirements.
 
 ## Telemetry limit

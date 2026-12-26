@@ -15,12 +15,13 @@ infer offline portability from the word “signed” alone.
 ## Versions and algorithms
 
 * Current and accepted credential schema: `1.1`.
-* Current and accepted suite policy: `2026-08-14`.
+* Issuance uses `2026-08-14`. Verification also recognises the proposed `2026-12-26`
+  under the [transition plan](POLICY_2026-12-26.md).
 * Portable issuer signature: Ed25519.
 * Content digest: SHA-256 over versioned canonical metadata.
 * Quick badge signature: JWT HS256, issuer `mettle-api`.
 * Allowed verifier clock skew: at most 30 seconds.
-* Legacy, omitted, and unknown credential or suite policy versions fail closed.
+* Retired, omitted, and unknown credential or suite policy versions fail closed.
 
 Schema `1.0`, suite policy `2026-08-12`, and version-omitting Ed25519 envelopes
 were retired as an urgent security exception on 2026-08-14. Signature validity

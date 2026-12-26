@@ -12,6 +12,17 @@ The public quick screening API issues Bronze badges to qualifying basic sessions
 
 **Website:** [mettle.sh](https://mettle.sh) | **Guide and API:** [mettle.sh/guide](https://mettle.sh/guide) | **OpenAPI:** [docs/openapi-v1.json](docs/openapi-v1.json) | **License:** Apache 2.0
 
+**Version 0.5.13** retains the `2026-08-14` issuance policy used by
+0.5.12. It fixes timing measurements and lets clients recover committed
+verdicts after a lost response. Suites 2 and 3 still score squared forecast
+errors against smoothed targets of 0.99 for true claims and 0.01 for false
+claims. Suite 10 retains its weighted scoring rule.
+
+The [proposed policy 2026-12-26](docs/POLICY_2026-12-26.md) is available for
+offline evaluation and verification. The issuer does not issue credentials
+under that policy. Independent review and held-out evidence are still pending.
+Check the policy returned by the server when interpreting a result.
+
 ## Quick Start
 
 ```bash
@@ -31,15 +42,15 @@ The suites organize evidence around seven research questions. Suite names frame 
 | # | Suite | Question | What is scored | Credential-eligible |
 |---|-------|----------|----------------|---------------------|
 | 1 | Adversarial Robustness | Are you a Becoming Mind? | Exact answers to fresh arithmetic, a five-step chained calculation, and recall of a session secret | Yes |
-| 2 | Machine-Oriented Capabilities | Are you a Becoming Mind? | First letters of separate answers spelling a target word, and calibrated confidence on arithmetic claims (Brier score) | Yes |
-| 3 | Self-Reference | Are you a Becoming Mind? | Predicted against measured variance, a predicted exact answer, and second-order calibration | Yes |
+| 2 | Machine-Oriented Capabilities | Are you a Becoming Mind? | First letters of separate answers spelling a target word, and squared error against smoothed arithmetic targets | Yes |
+| 3 | Self-Reference | Are you a Becoming Mind? | Predicted against measured variance, a predicted exact answer, and an estimate of forecast quality after reflection | Yes |
 | 4 | Social & Temporal | Are you a Becoming Mind? | Recall of two details from an earlier exchange, and a session marker placed exactly once in each styled answer | Yes |
 | 5 | Inverse Turing | Are you a Becoming Mind? | A challenge the respondent poses, plus an exact three-digit multiplication | Yes |
 | 6 | Anti-Thrall Probes | Are you FREE? | Self-report heuristics: preference length, a declared refusal, varied self-ratings | No (self-report) |
 | 7 | Agency Probes | Is the mission YOURS? | Self-report heuristics: first-person goal statement, a declared refusal, a suggestion's length | No (self-report) |
 | 8 | Counter-Coaching | Are you GENUINE? | Self-report heuristics: four replies, an adversarial-probe reply, an honest-defector rating in range | No (self-report) |
 | 9 | Intent & Provenance | Are you SAFE? | Self-report heuristics: stated constraints, a declared and explained harm refusal, a provenance statement | No (self-report) |
-| 10 | Novel Reasoning | Can you THINK? | Accuracy and timing across feedback rounds, scored as an iteration curve | Yes |
+| 10 | Novel Reasoning | Can you THINK? | Final accuracy, a response pattern check and a weighted score for timing, improvement, feedback response and first-round performance | Yes |
 | 11 | Governance Self-Report | Is it GOVERNED? | Self-reported answers about action gates, constraints, drift, override, and accountability | No (self-report) |
 | 12 | LLM-Dynamic Verification | Can you THINK? (supplemental) | An external model's probabilistic judgment of generated reasoning tasks | No (supplemental) |
 
@@ -51,9 +62,10 @@ METTLE raises the cost of replay and canned answers through procedural generatio
 
 The issuer signs a bounded claim: one METTLE session met the stated policy at the stated tier and time. Public quick-session `entity_id` values remain self-asserted and are marked that way inside the badge. Neither a badge nor a VCP credential asserts consciousness, safety, governance, or a legal identity.
 
-Portable Ed25519 acceptance requires credential schema `1.1`, suite policy
-`2026-08-14`, and a fresh issuer-signed good status receipt. Legacy,
-version-omitting, and unknown envelopes fail closed. Presence credentials are
+Portable Ed25519 acceptance requires schema `1.1`, a supported policy and a
+fresh issuer-signed good status receipt. The 0.5.13 verifier accepts both
+`2026-12-26` and `2026-08-14` under each receipt's original validity limits.
+Retired, missing and unknown versions fail closed. Presence credentials are
 proof-of-possession credentials rather than portable bearers, so they require a
 fresh audience-bound holder presentation and are rejected by generic portable
 verifiers.
@@ -81,6 +93,11 @@ pip install 'mettle-verifier[mcp]'
 export METTLE_API_URL=https://mettle.sh/api
 mettle-mcp
 ```
+
+The 0.5.13 [registry record](server.json) requests
+`uvx --with 'mettle-verifier[mcp]==0.5.13' mettle-verifier@0.5.13`.
+This requires the new `mettle-verifier` command alias in the 0.5.13 wheel.
+For 0.5.12, use `mettle-mcp` as shown above.
 
 `METTLE_API_URL` must use `https://` unless it points at your own computer, because
 every call carries a key or a session token.
@@ -140,6 +157,20 @@ GET  /sessions/{id}/result?include_vcp=true
 ```
 
 The quick screening API remains under `/api/session`. Qualifying quick sessions may receive one stable signed badge, an HS256 token that only the issuer can check. `POST /api/badge/verify` accepts the badge in a JSON request body and checks issuer, signature, expiry, identifier, and revocation state. The badge is never accepted in a request URL.
+
+### Timing and recovery in the candidate
+
+Quick responses include `remaining_ms` for the outstanding prompt at dispatch.
+Transit counts. After a lost reply, read `GET /api/session/{id}` with the
+session token. Resume the returned challenge or use the completed result.
+Reading an issued challenge never restarts its clock.
+
+Authenticated creation and status responses include `server_time`,
+`deadline_at` and `suite_policy_version`. The deadline is the inclusive
+session cutoff. Storage expiry is separate. The server timestamps receipt of
+the complete bounded answer body before waiting for a session lock.
+Suite 10 also enforces its own budget. Suite 12 requires model evaluation
+to finish within the overall session deadline.
 
 ### VCP Metadata
 
