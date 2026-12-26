@@ -11,10 +11,8 @@ key discovery mismatches, or browser acceptance materially fails.
 
 ## Immediate safety
 
-1. Freeze further deploys. Two workflows can deploy, and neither runs on a push to
-   `main`: `deploy-hetzner.yml`, dispatched by hand, serves the public domains, and
-   `release.yml` promotes a release tag to Render. Start neither until the decision
-   below is made.
+1. Freeze manual Hetzner dispatches and preserve deployment observations.
+   Package publication and GitHub release recovery cannot restore a service.
 2. Record provider deploy ID, expected and observed SHA, protocol versions, key ID,
    migration state, health, and the last known-good candidate.
 3. Disable issuance before rollback when the bad candidate may have issued
@@ -29,12 +27,12 @@ forward fix or a read-only maintenance deployment.
 
 ## Execute
 
-1. Select the exact last known-good provider deploy or a reviewed forward-fix
-   commit. Do not rebuild from an unpinned branch.
-2. On Render, use the provider's single rollback control. `deploy-hetzner.yml` has
-   none: it always deploys the current tip of `main`, so revert the bad change on
-   `main` through review, then dispatch it once. Preserve the failed deploy rather
-   than deleting evidence.
+1. Identify the last known-good SHA. Review a revert or forward fix on
+   `main` and obtain production approval for the resulting full commit SHA.
+2. Dispatch `deploy-hetzner.yml` once from `main` with that `reviewed_sha`.
+   If the tip moved, stop and review the new candidate. Require green CI,
+   [configuration evidence](HETZNER_CONFIGURATION.md) and both domain checks.
+   Keep the failed run and each new observation.
 3. Confirm `/api/health/live` and `/api/health/ready` return the expected full
    commit in `source_revision`; confirm the `X-METTLE-Source-Revision` response
    header agrees. An `unknown` production revision is a failed deployment. Then

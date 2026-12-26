@@ -113,11 +113,16 @@ jobs:
               "DISTRIBUTION-RELEASE-RECEIPT.json",
               "DISTRIBUTION-REPRODUCIBILITY.json",
               "PYPI-PUBLICATION.json",
-              "RENDER-CONFIGURATION-DRIFT.json",
+              "ASSURANCE-INDEX.json",
               "mettle-server.cdx.json",
               wheel,
               sdist,
           }
+          index = json.loads((dist / "ASSURANCE-INDEX.json").read_text())
+          expected.update(
+              f"ASSURANCE-{entry['claim']}.json"
+              for entry in index["claims"] if entry["disposition"] == "satisfied"
+          )
           observed = {path.name for path in dist.iterdir() if path.is_file()}
           if observed != expected:
               raise SystemExit(
@@ -179,7 +184,7 @@ jobs:
           SOURCE_SHA: ${{ inputs.source_sha }}
           TAG: ${{ inputs.tag }}
         run: |
-          python scripts/build_release_manifest.py \
+          python scripts/build_release_manifest.py --require-evidence \
             --source-sha "$SOURCE_SHA" --tag "$TAG"
           (cd dist && shasum -a 256 ./* > SHA256SUMS)
           (cd dist && shasum -a 256 --check SHA256SUMS)

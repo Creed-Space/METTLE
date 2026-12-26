@@ -97,22 +97,22 @@ def test_mcp_container_context_is_allowlisted_and_transport_is_validated() -> No
 
 
 def test_render_production_cannot_auto_deploy_mutable_main() -> None:
-    """Production services wait for the tag-bound release authority."""
+    """Tag publication cannot promote to the retired service."""
     render = (ROOT / "render.yaml").read_text(encoding="utf-8")
     release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
 
     assert render.count("autoDeploy: false") == 1
     assert "autoDeploy: true" not in render
     assert not (ROOT / ".github/workflows/deploy.yml").exists()
-    assert "deploy-render-production:" in release
-    assert "needs: [publish-github-release, render-drift]" in release
+    assert "deploy-render-production:" not in release
+    assert "render-drift" not in release
     assert "group: mettle-production-release" in release
     assert '--source-revision "$GITHUB_SHA"' in release
-    assert "python -m scripts.deploy_render_release --token-stdin" in release
+    assert "scripts.deploy_render_release" not in release
 
 
 def test_render_promotion_supports_module_and_direct_entrypoints() -> None:
-    """The reviewed workflow mode and script shebang both resolve local modules."""
+    """Historical usage is available offline. Neither CLI accepts credentials."""
     commands = (
         [sys.executable, "-m", "scripts.deploy_render_release", "--help"],
         [sys.executable, str(ROOT / "scripts/deploy_render_release.py"), "--help"],
@@ -127,3 +127,17 @@ def test_render_promotion_supports_module_and_direct_entrypoints() -> None:
         )
         assert result.returncode == 0, result.stderr
         assert "--source-revision" in result.stdout
+
+
+def test_retired_provider_clis_stop_before_token_input() -> None:
+    for script in ("deploy_render_release", "check_render_drift"):
+        result = subprocess.run(
+            [sys.executable, "-m", f"scripts.{script}", "--token-stdin"],
+            cwd=ROOT,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode != 0
+        assert "Render is retired" in result.stderr

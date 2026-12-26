@@ -34,6 +34,8 @@ from sqlalchemy import (
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
+from mettle.protocol import SUITE_POLICY_VERSION
+
 
 def _database_url_from_env() -> str:
     """Resolve the configured URL, preferring the documented METTLE prefix."""
@@ -337,6 +339,62 @@ def _upgrade_api_key_digests(connection) -> None:
         )
 
 
+class InvalidMigrationHistory(RuntimeError):
+    """The stored schema cannot be safely upgraded from its recorded history."""
+
+
+def _validated_schema_version(connection) -> int:
+    """Accept only a known prefix and the tables its migrations require."""
+    inspector = inspect(connection)
+    tables = Base.metadata.tables
+    present = set(inspector.get_table_names()).intersection(tables)
+    if not present:
+        return 0
+
+    columns = {
+        name: {column["name"]: column["type"] for column in fields}
+        for (_, name), fields in inspector.get_multi_columns(
+            filter_names=list(present)
+        ).items()
+    }
+    ledger = DBSchemaMigration.__tablename__
+    head = 0
+    if ledger in present:
+        if not isinstance(columns[ledger].get("version"), Integer) or (
+            inspector.get_pk_constraint(ledger)["constrained_columns"] != ["version"]
+        ):
+            raise InvalidMigrationHistory("Invalid migration ledger")
+        versions = connection.scalars(
+            select(DBSchemaMigration.version)
+            .order_by(DBSchemaMigration.version)
+            .limit(LATEST_SCHEMA_VERSION + 1)
+        ).all()
+        head = len(versions)
+        if head > LATEST_SCHEMA_VERSION or versions != list(range(1, head + 1)):
+            raise InvalidMigrationHistory("Unknown or incomplete migration history")
+
+    if head and present != set(tables):
+        raise InvalidMigrationHistory("Missing versioned tables")
+    for name in present:
+        required = set(tables[name].columns.keys())
+        if name == "sessions" and head < 2:
+            required -= {"access_token_hash", "badge_info_json"}
+        if not required.issubset(columns[name]):
+            raise InvalidMigrationHistory("Missing versioned columns")
+        if not head and connection.scalar(select(1).select_from(tables[name]).limit(1)):
+            raise InvalidMigrationHistory(
+                "Populated database without migration history"
+            )
+
+    if (
+        head >= 4
+        and connection.dialect.name == "postgresql"
+        and not isinstance(columns["webhooks"]["secret"], Text)
+    ):
+        raise InvalidMigrationHistory("Incompatible webhook secret column")
+    return head
+
+
 def init_db() -> None:
     """Create tables and apply every pending forward-only schema migration."""
     with engine.begin() as connection:
@@ -345,38 +403,31 @@ def init_db() -> None:
                 text("SELECT pg_advisory_xact_lock(:lock_id)"),
                 {"lock_id": _MIGRATION_LOCK_ID},
             )
-        # ``create_all`` establishes the version-1 baseline on a clean database.
-        # It deliberately does not mutate an existing table, leaving upgrades to
-        # the numbered migration below.
-        Base.metadata.create_all(bind=connection)
-        applied = set(
-            connection.execute(select(DBSchemaMigration.version)).scalars().all()
-        )
+        elif connection.dialect.name == "sqlite":
+            # Serialize the preflight with writes and include DDL in rollback.
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+        head = _validated_schema_version(connection)
+        if not head:
+            Base.metadata.create_all(bind=connection)
         migrations = {
             1: lambda _connection: None,
             2: _upgrade_session_recovery_columns,
             3: _upgrade_api_key_digests,
             4: _upgrade_webhook_secret_column,
         }
-        for version in range(1, LATEST_SCHEMA_VERSION + 1):
-            if version in applied:
-                continue
+        for version in range(head + 1, LATEST_SCHEMA_VERSION + 1):
             migrations[version](connection)
             connection.execute(insert(DBSchemaMigration).values(version=version))
+        if head < LATEST_SCHEMA_VERSION:
+            if _validated_schema_version(connection) != LATEST_SCHEMA_VERSION:
+                raise InvalidMigrationHistory("Incomplete migration")
 
 
 def get_schema_version() -> int:
-    """Return the latest applied schema version, or zero before initialization."""
+    """Return the validated version, or zero for empty or unverifiable stores."""
     try:
-        if "schema_migrations" not in inspect(engine).get_table_names():
-            return 0
         with engine.connect() as connection:
-            versions = connection.execute(
-                select(DBSchemaMigration.version).order_by(
-                    DBSchemaMigration.version.desc()
-                )
-            ).scalars()
-            return int(next(iter(versions), 0))
+            return _validated_schema_version(connection)
     except Exception as exc:
         logger.warning("Database schema version check failed: %s", type(exc).__name__)
         return 0
@@ -419,7 +470,16 @@ def save_session(
                 entity_id=entity_id,
                 difficulty=difficulty,
                 challenges_json=json.dumps(
-                    [_model_json_dict(challenge) for challenge in challenges]
+                    # Keep the existing array shape readable by older builds.
+                    # Policy is stored with private challenge data, even for
+                    # failures and sessions where no badge will be issued.
+                    [
+                        dict(
+                            _model_json_dict(challenge),
+                            suite_policy_version=SUITE_POLICY_VERSION,
+                        )
+                        for challenge in challenges
+                    ]
                 ),
                 access_token_hash=access_token_hash,
                 created_at=started_at or datetime.now(timezone.utc),
@@ -447,6 +507,7 @@ def get_session(session_id: str, *, raise_on_error: bool = False) -> dict | None
                     "challenges": json.loads(result.challenges_json),
                     "results": json.loads(result.results_json),
                     "completed": result.completed,
+                    "completed_at": result.completed_at,
                     "created_at": result.created_at,
                     "access_token_hash": result.access_token_hash,
                     "badge_info": json.loads(result.badge_info_json)
@@ -478,10 +539,24 @@ def update_session_results(
             )
             if db_session:
                 # A slow write for one answer can arrive after the next answer's.
-                if len(results) >= len(json.loads(db_session.results_json or "[]")):
-                    db_session.results_json = json.dumps(
-                        [_model_json_dict(result) for result in results]
-                    )
+                previous = json.loads(db_session.results_json or "[]")
+                incoming = [_model_json_dict(result) for result in results]
+                if db_session.completed:
+                    # A repeated commit can only confirm the original decision.
+                    # A late partial write must not alter a terminal row either.
+                    if completed and incoming != previous:
+                        return False
+                    if badge_info is not None and (
+                        not db_session.badge_info_json
+                        or badge_info != json.loads(db_session.badge_info_json)
+                    ):
+                        return False
+                    return incoming == previous[: len(incoming)]
+                if len(incoming) < len(previous):
+                    return not completed and incoming == previous[: len(incoming)]
+                if incoming[: len(previous)] != previous:
+                    return False
+                db_session.results_json = json.dumps(incoming)
                 db_session.completed = bool(db_session.completed or completed)
                 if db_session.badge_info_json:
                     existing_badge = json.loads(db_session.badge_info_json)

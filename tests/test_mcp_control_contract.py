@@ -107,6 +107,7 @@ async def test_quick_start_structured_content_never_exposes_hidden_bearer():
     assert "session_token" not in serialized
     assert mcp_server._get_session_token("ses_1") == "secret-token-value"
     assert envelope["snapshot"]["current_challenge"]["id"] == "mtl_1"
+    assert "remaining_ms" not in envelope["snapshot"]
     assert envelope["actions"][0]["operation"] == "mettle_answer_challenge"
 
 
@@ -289,6 +290,7 @@ async def test_session_inspection_recognises_a_quick_session_without_a_profile()
             "completed_challenges": 0,
             "total_challenges": 3,
             "current_challenge": {"id": "mtl_1"},
+            "remaining_ms": 0,
         }
     )
     mcp_server._remember_session_token("ses_q", "tok_q")
@@ -298,6 +300,8 @@ async def test_session_inspection_recognises_a_quick_session_without_a_profile()
         )
 
     assert _assert_valid(result)["snapshot"]["profile"] == "quick"
+    assert _assert_valid(result)["snapshot"]["remaining_ms"] == 0
+    assert "at server dispatch: 0ms" in result[0].text
     call.assert_awaited_once_with("/session/ses_q", session_token="tok_q")
 
 
@@ -440,6 +444,14 @@ async def test_lost_quick_answer_response_can_be_recovered_from_the_real_api():
                 )
             )
             assert resumed["outcome"] == "succeeded"
+            for reply in (started, current, resumed):
+                remaining = reply["snapshot"]["remaining_ms"]
+                assert remaining == reply["data"]["remaining_ms"]
+                assert (
+                    0
+                    <= remaining
+                    <= reply["snapshot"]["current_challenge"]["time_limit_ms"]
+                )
 
 
 @pytest.mark.asyncio
@@ -520,19 +532,19 @@ async def test_first_contact_multi_round_flow_uses_only_schemas_and_structured_s
                 "time_budget_ms": 90000,
             },
             {
-                "session_id": "ses_novel",
-                "status": "in_progress",
-                "suites": ["novel-reasoning"],
-                "suites_completed": [],
-                "current_round": 1,
-            },
-            {
                 "round_num": 1,
                 "accuracy": 0.75,
                 "errors": [],
                 "feedback": {"accuracy": 0.75},
                 "time_remaining_ms": 60000,
                 "next_round_data": {"round": 2},
+            },
+            {
+                "session_id": "ses_novel",
+                "status": "in_progress",
+                "suites": ["novel-reasoning"],
+                "suites_completed": [],
+                "current_round": 1,
             },
             {
                 "round": 1,
@@ -596,16 +608,30 @@ async def test_authenticated_single_and_multi_round_mcp_journeys_reach_real_rout
                         {"suites": ["native"], "difficulty": "easy"},
                     )
                     single_id = _assert_valid(single)["snapshot"]["session_id"]
+                    requests = []
+
+                    async def record_request(request):
+                        requests.append(request.method)
+
+                    client.event_hooks["request"].append(record_request)
                     submitted = await mcp_server.call_tool(
                         "mettle_verify_suite",
                         {"session_id": single_id, "suite": "native", "answers": {}},
                     )
+                    assert requests == ["POST"]
                     assert _assert_valid(submitted)["snapshot"]["terminal"] is True
+                    assert [
+                        a["operation"] for a in _assert_valid(submitted)["actions"]
+                    ] == ["mettle_get_v2_result"]
                     single_result = await mcp_server.call_tool(
                         "mettle_get_v2_result",
                         {"session_id": single_id, "include_vcp": False},
                     )
                     assert _assert_valid(single_result)["outcome"] == "succeeded"
+                    assert (
+                        _assert_valid(single_result)["snapshot"]["elapsed_ms"]
+                        == _assert_valid(submitted)["snapshot"]["elapsed_ms"]
+                    )
 
                     novel = await mcp_server.call_tool(
                         "mettle_start_v2_session",
@@ -632,6 +658,7 @@ async def test_authenticated_single_and_multi_round_mcp_journeys_reach_real_rout
                                 _assert_valid(recovered)["data"]["next_round_data"]
                                 == round_envelope["data"]["next_round_data"]
                             )
+                        requests.clear()
                         round_result = await mcp_server.call_tool(
                             "mettle_submit_round",
                             {
@@ -640,7 +667,9 @@ async def test_authenticated_single_and_multi_round_mcp_journeys_reach_real_rout
                                 "answers": complete_answer_shape,
                             },
                         )
+                        assert requests == ["POST"]
                         round_envelope = _assert_valid(round_result)
+                        assert round_envelope["snapshot"]["current_round"] == round_num
                         assert round_envelope["outcome"] == "succeeded", json.dumps(
                             round_envelope
                         )
@@ -718,3 +747,64 @@ def test_multi_round_session_actions_advertise_round_feedback_after_round_one():
     assert actions[1]["arguments"] == {"session_id": "ses_novel", "round_num": 1}
     assert actions[1]["mutation"] is False
     assert actions[1]["idempotent"] is True
+
+
+@pytest.mark.asyncio
+async def test_legacy_refresh_failure_preserves_submission_and_only_offers_read():
+    calls = AsyncMock(
+        side_effect=[
+            {"suite": "native", "score": 0.5, "passed": False},
+            httpx.ReadTimeout("lost refresh"),
+        ]
+    )
+    with patch.object(mcp_server, "api_call", calls):
+        response = await mcp_server.call_tool(
+            "mettle_verify_suite",
+            {"session_id": "ses_old", "suite": "native", "answers": {}},
+        )
+    envelope = _assert_valid(response)
+    assert calls.await_args_list[0].args[1] == "POST"
+    assert calls.await_args_list[1].args == ("/mettle/sessions/ses_old",)
+    assert envelope["outcome"] == "succeeded"
+    assert envelope["receipt"]["accepted"]
+    assert "snapshot" not in envelope
+    assert [a["operation"] for a in envelope["actions"]] == ["mettle_get_session"]
+    assert not envelope["actions"][0]["mutation"]
+
+
+@pytest.mark.parametrize("round_num", [None, 1, 3])
+async def test_stale_post_commit_refresh_cannot_suggest_repeating_accepted_work(
+    round_num,
+):
+    suite = "native" if round_num is None else "novel-reasoning"
+    reply = (
+        {"suite": suite, "passed": False, "score": 0.5}
+        if round_num is None
+        else {
+            "round_num": round_num,
+            "accuracy": 0.5,
+            "next_round_data": {"next": True} if round_num < 3 else None,
+        }
+    )
+    stale = {
+        "session_id": "ses_old",
+        "status": "in_progress",
+        "suites": [suite],
+        "suites_completed": [],
+        "current_round": 0,
+    }
+    calls = AsyncMock(side_effect=[reply, stale])
+    with patch.object(mcp_server, "api_call", calls):
+        response = await mcp_server.call_tool(
+            "mettle_verify_suite" if round_num is None else "mettle_submit_round",
+            {
+                "session_id": "ses_old",
+                "answers": {},
+                **({"suite": suite} if round_num is None else {"round_num": round_num}),
+            },
+        )
+    envelope = _assert_valid(response)
+    assert envelope["outcome"] == "succeeded"
+    assert envelope["receipt"]["accepted"]
+    assert "snapshot" not in envelope
+    assert [a["operation"] for a in envelope["actions"]] == ["mettle_get_session"]

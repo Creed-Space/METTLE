@@ -62,3 +62,27 @@ receipts for that surface.
 Working if: a reviewer can trace every public claim to a file, test, exact
 candidate receipt, or clearly labeled open gate without relying on trust in the
 author's summary.
+
+### Candidate evidence format
+
+Manifest 1.1 embeds the prepared `ASSURANCE-INDEX.json` (schema 1.0) and
+hashes its exact bytes. Preparation starts all nine decisions open unless
+candidate evidence is already present in the distribution directory. The tag
+workflow currently supplies no independent receipts. Both final publication
+and GitHub recovery require the preserved index and validate its SHA and each
+claim against the gate definitions in `scripts/build_release_manifest.py`.
+
+An open entry identifies the claim, candidate SHA, required evidence class,
+owner role, scope and outstanding limitation. Its receipt digest is null.
+A satisfied entry has an empty limitation and the SHA-256 of a public,
+redacted `ASSURANCE-C<n>.json` receipt. The receipt must repeat the claim,
+source SHA, class, owner, scope and satisfied disposition, explicitly set
+`superseded` to false and identify reviewer, observation time and evidence.
+Production receipts also identify topology. A compound gate needs a review
+covering every part of its scope. Verify authenticity, currency and underlying
+reports with the named authority before accepting any receipt.
+
+After deployment append run-specific observations and subsequent decisions
+by SHA and receipt digest to the release record. Preserve prior assets and
+identify superseded digests. Readiness alone cannot close C9. Only the
+publication authority may approve public claims.

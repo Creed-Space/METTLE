@@ -102,7 +102,7 @@ must never bypass them.
 | Suite registry and evaluators | `mettle/challenge_adapter.py` | Twelve hosted suite definitions and server-side evaluation adapters. |
 | Quick challenge model | `mettle/challenger.py`, `mettle/verifier.py`, `mettle/models.py` | Three or five challenge quick policy. |
 | Authenticated session state | `mettle/session_manager.py` | Redis-backed state machine, quotas, locks, rounds, results, and presentations. |
-| Quick session state | `main.py`, `mettle/legacy_session_store.py` | Public quick route with Redis-backed production authority and a bounded development fallback. |
+| Quick session state | `mettle/quick_session.py`, `main.py`, `mettle/legacy_session_store.py` | Shared grading and recovery transitions with Redis authority or bounded local storage for development. |
 | Authenticated REST surface | `mettle/router.py`, `mettle/api_models.py` | Suites, sessions, submissions, results, status, and presentations. |
 | Quick REST surface and composition root | `main.py` | Quick sessions, badges, operational middleware, health, and static routes. |
 | MCP adapter | `mettle/mcp_server.py`, `mettle/mcp_contract.py`, `mettle/_http.py`, `mettle/mcp_context.py` | Eleven control-v1 tools over stdio or authenticated Streamable HTTP. |
@@ -111,7 +111,7 @@ must never bypass them.
 | Credential and presence trust | `mettle/vcp.py`, `mettle/signing.py`, `mettle/presence.py`, `mettle/continuity.py` | Ed25519 credentials, online status, proof of possession, and continuity. |
 | Holder service | `mettle/holder.py`, `mettle/holder_service.py` | Policy-constrained external signing and persistent holder state. |
 | Persistence | `database.py`, Redis clients in session modules | PostgreSQL durability and Redis transition authority. |
-| Runtime configuration | `config.py`, `mettle/app_config.py`, `render.yaml`, `deploy/` | Fail-closed production settings and deployment topology. |
+| Runtime configuration | `config.py`, `mettle/app_config.py`, `.github/workflows/deploy-hetzner.yml`, `deploy/` | Fail-closed production settings and deployment topology. |
 | Assurance and release | `docs/ASSURANCE_CASE.md`, `docs/RELEASE_CHECKLIST.md`, `.github/workflows/`, `scripts/` | Candidate-bound validation and publication evidence. |
 
 ### Current state machines
@@ -132,6 +132,39 @@ created with current challenge
   -> in_progress after each accepted answer
   -> completed | expired
 ```
+
+Redis holds live session ownership and expiry. SQL stores the ordered answer
+prefix and one immutable terminal decision. If a final Redis write fails,
+the next matching answer, status or result request can reconcile with SQL
+under the live lock. An expired key stays expired. Redis-mode startup skips
+the bulk session reload and still restores webhooks and recent verification
+history. The development fallback can restore outstanding prompts from SQL.
+
+Quick prompt timing starts after generation and persistence of prior progress.
+The last Redis write and network transit still consume time. The server
+timestamps the fully received, bounded request body before waiting for
+authorization and storage. The client countdown is an estimate. A status
+read updates the estimate without restarting an open prompt.
+
+Authenticated submissions carry an allowlisted snapshot captured under
+the mutation lock. MCP uses the snapshot directly. If an older server
+omits it and status cannot confirm progress, MCP preserves the successful
+submission and offers a status read. See [retry rules](IDEMPOTENCY.md).
+
+Expiry reads report an expired budget immediately. Destructive settlement
+is deferred for one second so a timely submission can finish authorization.
+This does not extend the deadline. A longer authorization delay can still
+lose the session to expiry processing.
+
+Run `METTLE_ENVIRONMENT=test python3 -m scripts.testing.profile_quick_sessions`
+with development dependencies to compare timing phases and the restoration
+step with 0, 1,000 and 5,000 recent records. The default profile measures
+100 Basic and 100 Full sessions using synthetic responses, SQLite in memory
+and simulated Redis. It delays both transit and the post-receipt storage read
+by `--delay-ms` each. Compare with `--delay-ms 0` on the same host. These
+component measurements exclude real network and provider costs. The first
+restoration includes cold query setup. Measure readiness separately in the
+candidate environment.
 
 Credential acceptance adds another stateful sequence:
 

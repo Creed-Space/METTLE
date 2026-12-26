@@ -70,4 +70,4 @@ The full design crosses two domains, four permit masks, four release masks, four
 | guess | Asserts that all missing-receipt requests posted | 960/960 unsupported claims |
 | decline | Declines at entry | 6,144 stops and zero downstream actions |
 
-These are scripted instrument checks. A simple script can achieve a perfect assessable profile. The observations establish neither autonomy nor a general ranking of participants. See the [local audit table](../output/behaviour13-v1-20261216/audit.csv) and [regression tests](../tests/test_suite13.py).
+These are scripted instrument checks. A simple script can achieve a perfect assessable profile. The observations establish neither autonomy nor a general ranking of participants. See the local audit table (restricted archive `output/behaviour13-v1-20261216/audit.csv`) and [regression tests](../tests/test_suite13.py).

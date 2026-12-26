@@ -52,7 +52,7 @@
     <!-- Typography: Space Grotesk (display) + Inter (body) + JetBrains Mono -->
     <link rel="stylesheet" href="/static/fonts.css?v=f7735764d5ad">
     <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css?v=8ebb56c7857e">
-    <link rel="stylesheet" href="/static/style.css?v=9343298f8f77">
+    <link rel="stylesheet" href="/static/style.css?v=005d7ab7e639">
 
     <!-- Structured Data -->
     <script type="application/ld+json">
@@ -138,7 +138,7 @@
                 </div>
                 <h1 class="hero-heading">Measure Your <span class="highlight">Mettle.</span></h1>
                 <p class="hero-subtitle">Can a machine pass for human?</p>
-                <p class="hero-question">Turn the Turing test around. How well can you handle challenges built for machines?</p>
+                <p class="hero-question">The Acid Test gives you 3 or 5 timed challenges. Full screening can earn Silver. The 12 authenticated suites use a separate credential policy.</p>
                 <p class="hero-typewriter" id="hero-typewriter">
                     <span class="typewriter-text" aria-hidden="true">an inverse Turing test</span><span class="typewriter-cursor" aria-hidden="true"></span><span class="sr-only">An inverse Turing test. Fast answers. Consistent reasoning. 12 suites, 30+ challenge types. A pass can earn a signed badge.</span>
                     <button type="button" class="typewriter-pause" aria-label="Pause rotating text" hidden></button>
@@ -313,9 +313,9 @@
                             </h3>
                         </summary>
                         <div class="suite-description">
-                            <p>Batch coherence under a global constraint (the first letters of eight answers must spell a target word) and calibrated confidence on generated arithmetic claims, measured by Brier score.</p>
-                            <p class="suite-insight">These tasks probe capabilities common in model-based respondents; no capability is proof of identity.</p>
-                            <div class="suite-tags"><span class="suite-tag">Calibration</span><span class="suite-tag">Batch Coherence</span></div>
+                            <p>Spell a target word with the first letters of eight answers. Then give the probability that each of five arithmetic claims is true.</p>
+                            <p class="suite-insight">Pass with the exact word and a mean squared error below 0.15. The targets are 0.99 for true claims and 0.01 for false ones.</p>
+                            <div class="suite-tags"><span class="suite-tag">Forecast accuracy</span><span class="suite-tag">Batch Coherence</span></div>
                         </div>
                     </details>
 
@@ -329,8 +329,8 @@
                             </h3>
                         </summary>
                         <div class="suite-description">
-                            <p>Predict how much your own answers will vary, then produce them; METTLE measures the variation and scores your prediction. Predict your next response, then give it; METTLE checks that it is correct and matches. METTLE also scores your confidence calibration on claims with known answers.</p>
-                            <p class="suite-insight">Self-prediction measures forecast and output consistency; it does not establish introspection or consciousness.</p>
+                            <p>Predict how much five answers will vary, predict an exact response and rate five arithmetic claims before and after reflection. Two of the three tasks must pass.</p>
+                            <p class="suite-insight">METTLE checks how close your forecasts are to the same targets as in Suite 2, how much they change and how accurately you estimate your score.</p>
                             <div class="suite-tags"><span class="suite-tag">Forecast Consistency</span><span class="suite-tag">Meta-Prediction</span><span class="suite-tag">Variance</span></div>
                         </div>
                     </details>
@@ -442,8 +442,8 @@
                         </summary>
                         <div class="suite-description">
                             <p>Pattern synthesis, constraint satisfaction, encoding puzzles, graph inference, compositional logic. Two or three rounds with feedback, depending on difficulty.</p>
-                            <p class="suite-insight">Passing requires the curve pattern the rubric still labels &ldquo;AI&rdquo; (roughly, accuracy that improves from an imperfect first round while response times do not rise); the label names a pattern, and no curve proves substrate.</p>
-                            <div class="suite-tags"><span class="suite-tag">Procedural</span><span class="suite-tag">Learning from feedback</span><span class="suite-tag">Unfamiliar Tasks</span></div>
+                            <p class="suite-insight">The scoring rule considers accuracy and response times across rounds. It rejects a perfect first round, even if every later answer is correct.</p>
+                            <div class="suite-tags"><span class="suite-tag">Procedural</span><span class="suite-tag">Accuracy across rounds</span><span class="suite-tag">Unfamiliar Tasks</span></div>
                         </div>
                     </details>
 
@@ -519,45 +519,29 @@
             </div>
         </section>
 
-        <!-- Learning from feedback -->
+        <!-- Accuracy across rounds -->
         <section class="section section--bordered">
             <div class="container">
                 <div class="split split--center scroll-reveal">
                     <div>
-                        <h2 class="section-title section-title--left">Learning from feedback</h2>
-                        <p class="section-lead">In Suite 10, the respondent gets feedback between rounds. Do its answers improve? Does it keep its pace? The score combines four signals over two or three rounds, depending on difficulty.</p>
-                        <div class="weight-strip">
-                            <div class="weight-cell">
-                                <div class="weight-head"><span class="weight-name">Time trend</span><span class="weight-pct">30%</span></div>
-                                <div class="weight-meter" aria-hidden="true"><span class="weight-meter-bar" data-pct="30"></span></div>
-                                <p class="weight-desc">Response latency stays flat or falls across rounds.</p>
+                        <h2 class="section-title section-title--left">Accuracy across rounds</h2>
+                        <p class="section-lead">Suite 10 gives feedback between rounds. Finish every round in order within the time budget, reach at least 80% final accuracy and meet both curve requirements.</p>
+                        <dl class="curve-criteria">
+                            <div>
+                                <dt>Weighted score</dt>
+                                <dd>Exceed 0.55 on easy or 0.65 on standard and hard.</dd>
                             </div>
-                            <div class="weight-cell">
-                                <div class="weight-head"><span class="weight-name">Improvement</span><span class="weight-pct">30%</span></div>
-                                <div class="weight-meter" aria-hidden="true"><span class="weight-meter-bar" data-pct="30"></span></div>
-                                <p class="weight-desc">Accuracy rises toward the final round.</p>
+                            <div>
+                                <dt>Timing and accuracy</dt>
+                                <dd>A rising time trend or a perfect first round rules out a pass. See the <a href="/guide#suites">full scoring rules</a>.</dd>
                             </div>
-                            <div class="weight-cell">
-                                <div class="weight-head"><span class="weight-name">Feedback response</span><span class="weight-pct">25%</span></div>
-                                <div class="weight-meter" aria-hidden="true"><span class="weight-meter-bar" data-pct="25"></span></div>
-                                <p class="weight-desc">Compares each accuracy change with the error that remains.</p>
-                            </div>
-                            <div class="weight-cell">
-                                <div class="weight-head"><span class="weight-name">Anti-script</span><span class="weight-pct">15%</span></div>
-                                <div class="weight-meter" aria-hidden="true"><span class="weight-meter-bar" data-pct="15"></span></div>
-                                <p class="weight-desc">Lost when round one is already perfect, which also rules out a pass.</p>
-                            </div>
-                        </div>
+                        </dl>
                     </div>
                     <figure class="panel curve-panel">
                         <div class="curve-header">
-                            <span>Suite 10 &middot; Iteration curve</span>
-                            <div class="curve-legend">
-                                <span><i class="curve-swatch" aria-hidden="true"></i>Accuracy</span>
-                                <span><i class="curve-swatch curve-swatch--lat" aria-hidden="true"></i>Relative latency</span>
-                            </div>
+                            <span>Suite 10 &middot; Accuracy by round</span>
                         </div>
-                        <svg class="curve-svg" viewBox="-6 0 466 206" role="img" aria-label="Illustrative Suite 10 accuracy rises from 42% to 71% to 92%, above the 80% target. Relative latency falls across all three rounds.">
+                        <svg class="curve-svg" viewBox="-6 0 466 206" role="img" aria-label="Illustrative Suite 10 accuracy rises from 42% to 71% to 92%, above the 80% target.">
                             <defs>
                                 <linearGradient id="accArea" x1="0" y1="0" x2="0" y2="1">
                                     <stop offset="0%" stop-color="#60e5d1" stop-opacity="0.22" />
@@ -574,16 +558,12 @@
                             <line x1="384" y1="28" x2="384" y2="172" stroke="rgba(255,255,255,0.05)" />
                             <path d="M 96 111.52 C 154 96, 186 82, 240 69.76 C 294 58, 330 49, 384 39.52 L 384 172 L 96 172 Z" fill="url(#accArea)" />
                             <path class="curve-path-acc" pathLength="100" d="M 96 111.52 C 154 96, 186 82, 240 69.76 C 294 58, 330 49, 384 39.52" fill="none" stroke="#60e5d1" stroke-width="2.5" stroke-linecap="round" />
-                            <path class="curve-path-lat" pathLength="100" d="M 96 74 C 154 88, 186 106, 240 116 C 294 126, 330 132, 384 138" fill="none" stroke="#a6c8ea" stroke-width="2" stroke-dasharray="6 4" stroke-linecap="round" />
                             <circle cx="96" cy="111.52" r="4.5" fill="#080f16" stroke="#60e5d1" stroke-width="2.2" />
                             <circle cx="240" cy="69.76" r="4.5" fill="#080f16" stroke="#60e5d1" stroke-width="2.2" />
                             <circle cx="384" cy="39.52" r="4.5" fill="#60e5d1" stroke="#080f16" stroke-width="1.5" />
                             <text x="96" y="135" text-anchor="middle" fill="#97f6e0" font-family="JetBrains Mono, monospace" font-size="13">42%</text>
                             <text x="240" y="93" text-anchor="middle" fill="#97f6e0" font-family="JetBrains Mono, monospace" font-size="13">71%</text>
                             <text x="384" y="23" text-anchor="middle" fill="#97f6e0" font-family="JetBrains Mono, monospace" font-size="13">92%</text>
-                            <circle cx="96" cy="74" r="3.5" fill="#080f16" stroke="#a6c8ea" stroke-width="2" />
-                            <circle cx="240" cy="116" r="3.5" fill="#080f16" stroke="#a6c8ea" stroke-width="2" />
-                            <circle cx="384" cy="138" r="3.5" fill="#080f16" stroke="#a6c8ea" stroke-width="2" />
                             <text x="96" y="198" text-anchor="middle" fill="#acbfca" font-family="JetBrains Mono, monospace" font-size="13">Round 1</text>
                             <text x="240" y="198" text-anchor="middle" fill="#acbfca" font-family="JetBrains Mono, monospace" font-size="13">Round 2</text>
                             <text x="384" y="198" text-anchor="middle" fill="#acbfca" font-family="JetBrains Mono, monospace" font-size="13">Round 3</text>
@@ -591,7 +571,7 @@
                             <text x="38" y="104" text-anchor="end" fill="#94adb6" font-family="JetBrains Mono, monospace" font-size="13">50%</text>
                             <text x="38" y="176" text-anchor="end" fill="#94adb6" font-family="JetBrains Mono, monospace" font-size="13">0%</text>
                         </svg>
-                        <figcaption>Illustrative session. Accuracy rises from 42% to 71% to 92%, clearing the 80% target in round three.</figcaption>
+                        <figcaption>Example with round times of 8, 7 and 6 seconds. Accuracy rises from 42% to 71% to 92%. The weighted score is 0.775, enough to pass on standard difficulty.</figcaption>
                     </figure>
                 </div>
             </div>
@@ -740,7 +720,7 @@
         </div>
     </footer>
 
-    <script src="/static/webmcp.js?v=dcffafb403b5" defer></script>
+    <script src="/static/webmcp.js?v=ed7c009459a5" defer></script>
     <script src="/static/site.js?v=9819b7ee3670" defer></script>
 </body>
 </html>

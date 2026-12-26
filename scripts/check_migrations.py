@@ -7,7 +7,8 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from urllib.parse import urlparse
+
+from sqlalchemy.engine import make_url
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -16,11 +17,15 @@ import database
 
 def build_report(*, apply: bool = False) -> dict[str, object]:
     """Return a non-sensitive migration report, optionally applying upgrades."""
+    refused = False
     if apply:
-        database.init_db()
+        try:
+            database.init_db()
+        except database.InvalidMigrationHistory:
+            refused = True
     current = database.get_schema_version()
     latest = database.LATEST_SCHEMA_VERSION
-    scheme = urlparse(database.DATABASE_URL).scheme or "unknown"
+    scheme = make_url(database.DATABASE_URL).drivername
     healthy = database.check_health()
     return {
         "schema": "mettle-migration-status-v1",
@@ -28,7 +33,7 @@ def build_report(*, apply: bool = False) -> dict[str, object]:
         "database_healthy": healthy,
         "current_version": current,
         "latest_version": latest,
-        "current": healthy and current == latest,
+        "current": not refused and healthy and current == latest,
         "action": "apply" if apply else "check",
     }
 

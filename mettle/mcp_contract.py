@@ -479,6 +479,16 @@ def normalize_status(value: object) -> str:
     return "in_progress"
 
 
+def authenticated_refresh(session_id: str) -> dict[str, Any]:
+    return action(
+        "mettle_get_session",
+        "Refresh the authenticated session",
+        mutation=False,
+        idempotent=True,
+        arguments={"session_id": session_id, "profile": "authenticated"},
+    )
+
+
 def session_actions(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
     """Derive only actions that are valid from the caller-visible snapshot."""
     session_id = snapshot["session_id"]
@@ -526,13 +536,7 @@ def session_actions(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
         ]
 
     actions: list[dict[str, Any]] = [
-        action(
-            "mettle_get_session",
-            "Refresh the authenticated session",
-            mutation=False,
-            idempotent=True,
-            arguments={"session_id": session_id, "profile": "authenticated"},
-        ),
+        authenticated_refresh(session_id),
         action(
             "mettle_cancel_session",
             "Cancel the authenticated session",

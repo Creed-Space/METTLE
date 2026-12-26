@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const SCHEMA_VERSION = '1.1';
-const POLICY_VERSION = '2026-08-14';
+const POLICY_VERSIONS = new Set(['2026-08-14', '2026-12-26']);
 const CLOCK_SKEW_MS = 30_000;
 const TIER_SUITES = [
   'adversarial', 'native', 'self-reference', 'social', 'inverse-turing',
@@ -189,7 +189,7 @@ function verifyCredential(attestation, statusReceipt, keyring, verificationTime)
   if (!metadata || attestation.credential_issued !== true) return false;
   if (attestation.attestation_type !== 'mettle-verification-credential') return false;
   if (metadata.credential_schema_version !== SCHEMA_VERSION
-      || metadata.suite_policy_version !== POLICY_VERSION) return false;
+      || !POLICY_VERSIONS.has(metadata.suite_policy_version)) return false;
   const passed = metadata.suites_passed;
   const failed = metadata.suites_failed;
   const supplemental = metadata.supplemental_suites_passed || [];

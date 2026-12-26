@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mettle-verifier"
-version = "0.5.12"
+version = "0.5.13"
 description = "METTLE reverse-CAPTCHA challenges for machine-oriented verification."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -48,6 +48,8 @@ Repository = "https://github.com/Creed-Space/METTLE"
 [project.scripts]
 mettle = "mettle.cli:main"
 mettle-mcp = "mettle.mcp_server:main"
+# Registry clients run the PyPI identifier as the uvx command.
+mettle-verifier = "mettle.mcp_server:main"
 
 [tool.setuptools]
 # Package only the CLI-relevant module tree, not the top-level server modules.

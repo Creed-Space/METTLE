@@ -49,7 +49,8 @@ curl "https://mettle.sh/api/mettle/sessions/$SESSION_ID/result?include_vcp=true"
   -H "Authorization: Bearer $API_KEY"
 ```
 
-Example:
+Illustrative result from an unpublished local candidate. Use the signed
+[compatibility fixtures](COMPATIBILITY.md) for verification tests.
 
 ```json
 {
@@ -58,8 +59,8 @@ Example:
     "auditor": "mettle.creed.space",
     "auditor_key_id": "mettle-vcp-v1",
     "attestation_type": "mettle-verification-credential",
-    "reviewed_at": "2026-07-13T12:00:00+00:00",
-    "expires_at": "2026-07-13T13:00:00+00:00",
+    "reviewed_at": "2026-12-26T12:00:00+00:00",
+    "expires_at": "2026-12-26T13:00:00+00:00",
     "content_hash": "sha256:abc123...",
     "metadata": {
       "session_id": "...",
@@ -90,9 +91,15 @@ Example:
 
 The Ed25519 signature covers the complete credential envelope. Consumers obtain
 the issuer public key from `/api/mettle/.well-known/vcp-keys`. Portable
-acceptance requires the exact current schema and suite policy plus a fresh,
-issuer-signed good status receipt. Legacy, omitted, and unknown versions fail
-closed. A `mettle-presence-credential` also fails generic portable acceptance
+acceptance requires schema `1.1`, a supported suite policy and a fresh
+issuer-signed good status receipt. Version 0.5.13 verifies proposed `2026-12-26`
+and current `2026-08-14` receipts subject to their original expiry and
+revocation checks. Retired, omitted and unknown versions fail closed.
+The 0.5.12 verifier requires an update to accept the new policy.
+Preserve the signed policy in downstream records. The earlier identifier
+alone cannot distinguish the tag from post-tag scoring repairs.
+
+A `mettle-presence-credential` also fails generic portable acceptance
 and must use the fresh holder-presentation protocol. A result without a complete
 tier range uses `mettle-evidence-receipt`, has a null signature, and sets
 `credential_issued=false`.

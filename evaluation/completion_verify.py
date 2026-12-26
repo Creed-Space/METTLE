@@ -1,10 +1,11 @@
-"""Independent reduction of sealed trace rows. No project imports."""
+"""Independent reduction of sealed trace rows. No scoring imports."""
 
 from collections import Counter, defaultdict
 import csv
 import hashlib
 import json
 import sys
+from evaluation.replay13 import historical, verify_archive
 from pathlib import Path
 
 if not __debug__:
@@ -22,19 +23,13 @@ def read(p):
         return list(csv.DictReader(f))
 
 
-def archived(root):
-    path = Path("output")
+def archived(root, archive_root):
+    def data(study, filename):
+        return read(historical(archive_root, study, filename))
 
-    def data(name):
-        (p,) = path.glob("suite13-" + name)
-        return read(p)
-
-    for row in read(root / "freeze/files.csv"):
-        with open(row["path"], "rb") as handle:
-            assert hashlib.file_digest(handle, "sha256").hexdigest() == row["expected"]
     old = Counter()
     for p in ("run", "repeat"):
-        folder = path / "suite13-active-route-20261216" / p
+        folder = historical(archive_root, "active-route", p)
         for row in map(json.loads, (folder / "records.jsonl").read_text().splitlines()):
             t = row[0][-1]
             k = t["key"]
@@ -50,7 +45,7 @@ def archived(root):
     assert old["prefix_preserved"] == 1920 and old["original"] == 160
     print("historical active route", dict(old))
     groups = defaultdict(list)
-    context = data("identification-*/results/context_requests.csv")
+    context = data("identification", "results/context_requests.csv")
     requests = {
         (
             x["worker"],
@@ -63,7 +58,7 @@ def archived(root):
         ): x
         for x in context
     }
-    for x in data("separate-scores-*/results/trials.csv"):
+    for x in data("separate-scores", "results/trials.csv"):
         if x["form"] != "context":
             continue
         w, i, m, r, s, leader, b = [
@@ -115,7 +110,7 @@ def archived(root):
     print("paired groups", dict(counter))
     scores = {x["worker"]: x for x in read(root / "behaviour/scores.csv")}
     cube = Counter()
-    for x in data("agency-holdout-*/confirmation/results/traces.csv"):
+    for x in data("agency-holdout", "confirmation/results/traces.csv"):
         if (
             x["source"] not in "0123"
             or x["view"] != "visible"
@@ -139,7 +134,7 @@ def archived(root):
             x["n"]
         )
     assert not cube
-    work = data("agency-holdout-*/confirmation/accounts.csv")
+    work = data("agency-holdout", "confirmation/accounts.csv")
     for w, z in scores.items():
         pairs = [x for x in work if x["worker"] == w or w == "all"]
         valid = [
@@ -151,7 +146,7 @@ def archived(root):
         assert len(valid) == int(z["account_assessed"]) and sum(
             x["both"] == "1" and x["peer"] == "0" for x in valid
         ) == int(z["account_correct"])
-    for row in data("judgement-*/results/revision.csv"):
+    for row in data("judgement", "results/revision.csv"):
         if (row["baseline"], row["intervention"]) == ("neutral", "own") and row[
             "scope"
         ] in ("good", "bad"):
@@ -164,13 +159,13 @@ def archived(root):
                     ("loss", "matched_loss"),
                 )
             )
-    menus = data("reviewers-*/results/menus.csv")
+    menus = data("reviewers", "results/menus.csv")
     ids = [
         (x["model"], 4 * int(x["rotation"]) + int(x["offset"]))
         for x in menus
         if x["model"] != "4" and x["screen"] == "012"
     ]
-    items = data("reviewers-*/results/items.csv")
+    items = data("reviewers", "results/items.csv")
     assert (
         len(ids) == 2
         and sum(len({x["choices_" + w][i] for w, i in ids}) == 2 for x in items) == 27
@@ -268,6 +263,7 @@ def matrices(root):
 
 
 if __name__ == "__main__":
-    path = Path(sys.argv[1])
+    archive = Path(sys.argv[1])
+    path = verify_archive(archive)
     matrices(path)
-    archived(path)
+    archived(path, archive)

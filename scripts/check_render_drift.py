@@ -1,4 +1,4 @@
-"""Compare live Render service settings with the reviewed repository contract."""
+"""Retired Render drift checker. Historical fixtures only."""
 
 from __future__ import annotations
 
@@ -101,7 +101,15 @@ class _RejectRedirects(urllib.request.HTTPRedirectHandler):
         )
 
 
-_HTTPS_OPENER = urllib.request.build_opener(_RejectRedirects())
+class _OfflineTransport:
+    """The historical adapter can only be exercised with fixture responses."""
+
+    def open(self, request: urllib.request.Request, *, timeout: int) -> Any:
+        del request, timeout
+        raise OSError("Render is retired")
+
+
+_HTTPS_OPENER = _OfflineTransport()
 
 
 @dataclass(frozen=True)
@@ -619,4 +627,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] not in (["--help"], ["-h"]):
+        raise SystemExit("Render is retired. Historical fixtures only.")
     main()

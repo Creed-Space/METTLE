@@ -111,7 +111,7 @@ jobs:
           wheel=$(printf '%s' dist/*.whl)
           uv pip install --python /tmp/mettle-mcp-wheel-smoke/bin/python "${wheel}[mcp]"
           /tmp/mettle-mcp-wheel-smoke/bin/python \
-            scripts/testing/smoke_installed_mcp.py
+            scripts/testing/smoke_installed_mcp.py --registry-wheel-dir dist
 
       - name: Validate production dependency lock
         run: |
@@ -376,6 +376,15 @@ jobs:
         run: |
           uv pip install --system -r requirements-dev.txt
           python -m pytest tests/test_quota_script.py
+      - name: Rehearse interrupted commits and concurrent restores on PostgreSQL and Redis
+        env:
+          METTLE_ENVIRONMENT: test
+        run: |
+          if ! command -v pg_config >/dev/null || ! test -x "$(pg_config --bindir)/initdb"; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends postgresql
+          fi
+          python scripts/testing/run_dual_store_trial.py --ci-redis
 
   browser-acceptance:
     name: Browser, accessibility, and performance acceptance

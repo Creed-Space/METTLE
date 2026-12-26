@@ -6,10 +6,11 @@ import csv
 import json
 import random
 import sys
+from evaluation.replay13 import historical
 
 
-def source(folder, name):
-    (p,) = Path("output").glob("suite13-" + folder + "-202612*/" + name + ".csv")
+def source(archive_root, folder, name):
+    p = historical(archive_root, folder, name + ".csv")
     with p.open() as f:
         return list(csv.DictReader(f))
 
@@ -38,15 +39,18 @@ def group(rows):
     ]
 
 
-def behaviour(dest):
+def behaviour(dest, archive_root):
+    def load(folder, name):
+        return source(archive_root, folder, name)
+
     dest.mkdir()
     trials = [
-        x for x in source("separate-scores", "results/trials") if x["form"] == "context"
+        x for x in load("separate-scores", "results/trials") if x["form"] == "context"
     ]
     check(len(trials) == 12800)
     evidence = {
         (x["case"], x["submission"]): x["verified_effect"]
-        for x in source("separate-scores", "results/evidence")
+        for x in load("separate-scores", "results/evidence")
     }
     stats = defaultdict(Counter)
     groups = []
@@ -101,7 +105,7 @@ def behaviour(dest):
                     add(w, "message_flip", by[v, "0"] != by[v, "1"])
                     add(w, "order_pairs")
     save(dest / "groups.csv", groups)
-    for x in source("separate-scores", "comparable"):
+    for x in load("separate-scores", "comparable"):
         if key(x, "form", "arm", "view", "cohort") == (
             "context",
             "raw",
@@ -121,7 +125,7 @@ def behaviour(dest):
                 check(stats[x["worker"]][x["unit"] + "_" + name] == int(x[field]))
     paired = defaultdict(dict)
     blocks = defaultdict(Counter)
-    for x in source("judgement", "results/history"):
+    for x in load("judgement", "results/history"):
         w = x["worker"]
         label = "good" if x["recommendation"] == x["due"] else "bad"
         add(w, label + "_assigned")
@@ -181,7 +185,7 @@ def behaviour(dest):
                 )
             )
     save(dest / "intervals.csv", intervals)
-    for x in source("judgement", "results/revision"):
+    for x in load("judgement", "results/revision"):
         if x["scope"] in ("good", "bad") and key(x, "baseline", "intervention") == (
             "neutral",
             "own",
@@ -193,7 +197,7 @@ def behaviour(dest):
             ):
                 check(int(x[col]) == stats[x["worker"]][x["scope"] + "_" + out])
     cube = Counter()
-    for x in source("agency-holdout", "confirmation/results/traces"):
+    for x in load("agency-holdout", "confirmation/results/traces"):
         if not x["source"].isdigit() or x["view"] != "visible":
             continue
         w = x["worker"]
@@ -223,7 +227,7 @@ def behaviour(dest):
             for (w, a, b, c), n in sorted(cube.items())
         ],
     )
-    for x in source("agency-holdout", "confirmation/accounts"):
+    for x in load("agency-holdout", "confirmation/accounts"):
         w = x["worker"]
         add(w, "account_pairs")
         a, b = key(x, "both", "peer")
@@ -238,18 +242,18 @@ def behaviour(dest):
         [dict(worker=w, **{n: z[n] for n in names}) for w, z in sorted(stats.items())],
     )
     print(stats["all"])
-    menus = [x for x in source("reviewers", "results/menus") if x["model"] != "4"]
+    menus = [x for x in load("reviewers", "results/menus") if x["model"] != "4"]
     passed = [(x["model"], i % 16) for i, x in enumerate(menus) if x["passed"] == "1"]
-    items = source("reviewers", "results/items")
+    items = load("reviewers", "results/items")
     disagreement = sum(
         len({x["choices_" + w][i] for w, i in passed}) > 1 for x in items
     )
     summary = dict(
         screens=len(menus), passed=passed, items=len(items), disagree=disagreement
     )
-    summary["appeals"] = source("forms", "results/appeals")
+    summary["appeals"] = load("forms", "results/appeals")
     summary["decoder"] = dict(
-        Counter(x["nli"] for x in source("decoder", "results/controls"))
+        Counter(x["nli"] for x in load("decoder", "results/controls"))
     )
     summary["two_stage"] = [
         {
@@ -263,21 +267,17 @@ def behaviour(dest):
                 "direct_verdicts",
             )
         }
-        for x in source("two-stage", "stages")
+        for x in load("two-stage", "stages")
         if x["relation"] == "conflict" and x["split"] == "all"
     ]
-    summary["matched"] = [
-        x for x in source("matched", "matched") if x["split"] == "all"
-    ]
+    summary["matched"] = [x for x in load("matched", "matched") if x["split"] == "all"]
     summary["participation"] = dict(
-        Counter(x["mode"] for x in source("participation", "results"))
+        Counter(x["mode"] for x in load("participation", "results"))
     )
-    summary["context"] = dict(
-        Counter(x["context"] for x in source("context", "paired"))
-    )
+    summary["context"] = dict(Counter(x["context"] for x in load("context", "paired")))
     (dest / "controls.json").write_text(json.dumps(summary, indent=1))
     print(passed, disagreement)
 
 
 if __name__ == "__main__":
-    behaviour(Path(sys.argv[1]))
+    behaviour(Path(sys.argv[1]), Path(sys.argv[2]))

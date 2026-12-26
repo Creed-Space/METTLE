@@ -430,6 +430,28 @@ class TestGetSessionResultVCPAttestation:
 
         return session_id
 
+    def test_old_result_can_only_retrieve_an_existing_credential(
+        self, fake_redis: FakeRedis
+    ) -> None:
+        user = _make_mock_user()
+        sid = self._complete_single_suite_session(fake_redis, user)
+        key = f"mettle:session:{sid}"
+        stored = json.loads(fake_redis._store[key])
+        stored.pop("suite_policy_version")
+        fake_redis._store[key] = json.dumps(stored)
+        client = TestClient(_build_app(user, fake_redis))
+        url = f"/api/mettle/sessions/{sid}/result"
+        assert client.get(url).status_code == 200
+        with patch("mettle.vcp.build_mettle_attestation") as issue:
+            assert client.get(url + "?include_vcp=true").status_code == 400
+            cached = {"credential_issued": True, "signature": "existing"}
+            fake_redis._store[key + ":credential"] = json.dumps(cached)
+            assert (
+                client.get(url + "?include_vcp=true").json()["vcp_attestation"]
+                == cached
+            )
+            issue.assert_not_called()
+
     def test_include_vcp_true_returns_attestation(self, fake_redis: FakeRedis) -> None:
         """Lines 359-380: include_vcp=true triggers VCP attestation building."""
         user = _make_mock_user()
@@ -579,3 +601,33 @@ class TestWellKnownVCPKeys:
         assert "cryptography" in data["error"]
         assert data["key_id"] == "mettle-vcp-v1"
         assert data["algorithm"] == "Ed25519"
+
+
+def test_bounded_answer_received_before_slow_authentication(
+    fake_redis: FakeRedis, mock_user: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from main import RequestBodyLimitMiddleware
+    from mettle.auth import require_authenticated_user
+
+    app = _build_app(mock_user, fake_redis)
+    app.add_middleware(RequestBodyLimitMiddleware)
+    client = TestClient(app)
+    clock = 100.0
+    monkeypatch.setattr("mettle.session_manager.time.time", lambda: clock)
+    created = client.post("/api/mettle/sessions", json={"suites": ["native"]}).json()
+    sid = created["session_id"]
+    clock += created["time_budget_ms"] / 1000
+
+    async def delayed_auth():
+        nonlocal clock
+        clock += 2
+        return mock_user
+
+    app.dependency_overrides[require_authenticated_user] = delayed_auth
+    response = client.post(
+        f"/api/mettle/sessions/{sid}/verify", json={"suite": "native", "answers": {}}
+    )
+    assert response.status_code == 200
+    snapshot = response.json()["snapshot"]
+    assert snapshot["deadline_at"] == created["deadline_at"]
+    assert snapshot["elapsed_ms"] == created["time_budget_ms"]

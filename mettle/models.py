@@ -148,6 +148,9 @@ class MettleSession(BaseModel):
     """A METTLE quick screening session."""
 
     session_id: str
+    # Absent on old stored sessions. Never grade an in-flight prompt with a
+    # different policy just because its worker has been upgraded.
+    suite_policy_version: str | None = None
     entity_id: str | None
     difficulty: Difficulty
     challenges: list[Challenge]

@@ -41,6 +41,19 @@
 * [ ] SBOM, SHA256SUMS, build provenance, curated notes, and
   `RELEASE-MANIFEST.json` are attached.
 
+## Assurance and publication
+
+* [ ] Before publication, inspect `ASSURANCE-INDEX.json` in the prepared bundle
+  against [C1 through C9](ASSURANCE_CASE.md). Obtain the release authority's
+  decision on the exact claims and open limitations. A tag authorizes the
+  package workflow only. It never initiates production deployment.
+* [ ] If GitHub publication failed after package publication, use
+  `recover-github-release.yml` from reviewed main with the existing annotated
+  tag, full source SHA and failed run ID. Require the original prepared bundle
+  and distribution receipts. Stop if evidence is missing or stale. Preserve
+  older bundles without an index as historical records. Never synthesize a
+  replacement approval or republish packages during recovery.
+
 ## Runtime and operations
 
 * [ ] Migration upgrade, schema readiness, isolated backup restore, and restart pass.
@@ -48,13 +61,15 @@
 * [ ] Redis loss, recovery, and failover receipts identify the SHA and topology.
 * [ ] Holder soak, bounded load, production CORS, trusted host, proxy identity,
   security headers, and post-deploy smoke pass.
-* [ ] The read-only Render drift receipt matches the one bound service,
-  `mettle-api`, and includes no secret values, file contents, or digests.
-* [ ] Render auto-deploy remains disabled, and the tag-gated release workflow
-  promotes the exact release SHA to the API service before attaching a successful
-  provider receipt to the GitHub release.
-* [ ] One `deploy-hetzner.yml` run, dispatched from `main` at the release SHA, has
-  passed. It fails unless `mettle.sh` and `mettle.is` both report that SHA.
+* [ ] Verify the [Hetzner configuration](runbooks/HETZNER_CONFIGURATION.md)
+  and retain a redacted topology and settings receipt for the candidate.
+* [ ] Obtain separate production approval. Dispatch `deploy-hetzner.yml` from
+  `main` with the approved full `reviewed_sha`. Require exact identity, green
+  candidate CI and production environment approval before transfer. Check that
+  the environment has required reviewers configured before relying on this gate.
+* [ ] Archive the run-specific `HETZNER-DEPLOYMENT.json` alongside the manifest.
+  Both `mettle.sh` and `mettle.is` must serve the reviewed SHA in readiness
+  bodies and headers. Preserve each observation without changing prior assets.
 * [ ] The public MCP handshake exposes exactly eleven tools and does not expose
   `mettle_auto_verify`; no tool invocation is needed for this release check.
 * [ ] Rollback target and signing-key incident procedure are rehearsed.
@@ -73,7 +88,7 @@
 
 ## Release receipt
 
-Record tag, source SHA, deployed SHA, Render deploy IDs, the Hetzner workflow run,
+Record tag, source SHA, deployed SHA, the Hetzner workflow run and attempt,
 rollback targets, workflow URLs, artifact hashes, protocol versions, key
 fingerprints, review receipts, rollback candidate, open gates, and release-authority
 identity in one append-only receipt.

@@ -183,6 +183,26 @@ class IterationCurveAnalyzer:
         return float(np.sum((x - x_mean) * (y - y_mean)) / denominator)
 
     @staticmethod
+    def matched_curve(rounds: list[dict[str, Any]]) -> dict[str, Any]:
+        """Describe accuracy and elapsed time separately for the candidate API."""
+        accuracies = [r["accuracy"] for r in rounds]
+        gain = accuracies[-1] - accuracies[0] if accuracies else 0.0
+        if len(rounds) < 2:
+            outcome = "insufficient_rounds"
+        elif all(value == 1.0 for value in accuracies):
+            outcome = "sustained_ceiling"
+        elif gain > 0:
+            outcome = "improved"
+        else:
+            outcome = "no_net_gain"
+        return {
+            "outcome": outcome,
+            "accuracy_by_round": accuracies,
+            "improvement": round(gain, 4),
+            "response_time_ms_by_round": [r["response_time_ms"] for r in rounds],
+        }
+
+    @staticmethod
     def detect_signature(rounds: list[dict[str, Any]]) -> str:
         """Assign the historical AI/HUMAN/SCRIPT pattern label.
 

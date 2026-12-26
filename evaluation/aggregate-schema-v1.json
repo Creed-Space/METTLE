@@ -13,18 +13,32 @@
     "decision_authority"
   ],
   "properties": {
-    "aggregate_schema_version": {"const": "1.0"},
-    "dataset_version": {"type": "string", "minLength": 1, "maxLength": 64},
-    "records": {"type": "integer", "minimum": 1},
-    "minimum_examples_per_decision_class": {"type": "integer", "minimum": 1},
-    "decision_authority": {"type": "string", "minLength": 1},
+    "aggregate_schema_version": {
+      "const": "1.0"
+    },
+    "dataset_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "records": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "minimum_examples_per_decision_class": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "decision_authority": {
+      "type": "string",
+      "minLength": 1
+    },
     "results": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "suite",
           "subject_class",
           "counts",
           "false_reject_rate",
@@ -32,30 +46,259 @@
           "insufficient_data"
         ],
         "properties": {
-          "suite": {"type": "string", "minLength": 1, "maxLength": 128},
-          "subject_class": {"enum": ["becoming-mind", "human-assisted"]},
+          "suite": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "subject_class": {
+            "enum": [
+              "becoming-mind",
+              "human-assisted"
+            ]
+          },
           "counts": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["tp", "tn", "fp", "fn"],
-            "properties": {
-              "tp": {"type": "integer", "minimum": 0},
-              "tn": {"type": "integer", "minimum": 0},
-              "fp": {"type": "integer", "minimum": 0},
-              "fn": {"type": "integer", "minimum": 0}
-            }
+            "$ref": "#/$defs/counts"
           },
           "false_reject_rate": {
-            "type": ["number", "null"],
-            "minimum": 0,
-            "maximum": 1
+            "$ref": "#/$defs/false_reject_rate"
           },
           "false_accept_rate": {
-            "type": ["number", "null"],
+            "$ref": "#/$defs/false_accept_rate"
+          },
+          "insufficient_data": {
+            "$ref": "#/$defs/insufficient_data"
+          },
+          "tier": {
+            "enum": [
+              "bronze",
+              "silver",
+              "gold",
+              "platinum"
+            ]
+          },
+          "false_accept_ci95": {
+            "$ref": "#/$defs/false_accept_ci95"
+          },
+          "false_reject_ci95": {
+            "$ref": "#/$defs/false_reject_ci95"
+          },
+          "cohort_results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "cohort",
+                "counts",
+                "false_reject_rate",
+                "false_accept_rate",
+                "insufficient_data",
+                "false_accept_ci95",
+                "false_reject_ci95"
+              ],
+              "properties": {
+                "cohort": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+                },
+                "counts": {
+                  "$ref": "#/$defs/counts"
+                },
+                "false_reject_rate": {
+                  "$ref": "#/$defs/false_reject_rate"
+                },
+                "false_accept_rate": {
+                  "$ref": "#/$defs/false_accept_rate"
+                },
+                "insufficient_data": {
+                  "$ref": "#/$defs/insufficient_data"
+                },
+                "false_accept_ci95": {
+                  "$ref": "#/$defs/false_accept_ci95"
+                },
+                "false_reject_ci95": {
+                  "$ref": "#/$defs/false_reject_ci95"
+                },
+                "paired": {
+                  "$ref": "#/$defs/paired"
+                }
+              }
+            }
+          },
+          "cohorts_suppressed": {
+            "type": "boolean"
+          },
+          "missing_cohorts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+            }
+          },
+          "has_unlabelled_rows": {
+            "type": "boolean"
+          },
+          "false_accept_rate_gap": {
+            "type": [
+              "number",
+              "null"
+            ],
             "minimum": 0,
             "maximum": 1
           },
-          "insufficient_data": {"type": "boolean"}
+          "false_reject_rate_gap": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1
+          },
+          "paired": {
+            "$ref": "#/$defs/paired"
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "suite"
+            ]
+          },
+          {
+            "required": [
+              "tier"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tp",
+        "tn",
+        "fp",
+        "fn"
+      ],
+      "properties": {
+        "tp": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tn": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fp": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fn": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "false_reject_rate": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "false_accept_rate": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "insufficient_data": {
+      "type": "boolean"
+    },
+    "false_accept_ci95": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      }
+    },
+    "false_reject_ci95": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      }
+    },
+    "paired": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "transitions",
+        "disagreement_rate",
+        "disagreement_ci95"
+      ],
+      "properties": {
+        "transitions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "fail_to_fail",
+            "fail_to_pass",
+            "pass_to_fail",
+            "pass_to_pass"
+          ],
+          "properties": {
+            "fail_to_fail": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "fail_to_pass": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pass_to_fail": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pass_to_pass": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "disagreement_rate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "disagreement_ci95": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
         }
       }
     }

@@ -110,3 +110,78 @@ test('landing page stays inside the committed lab performance budget', async ({ 
   await page.waitForFunction(() => !document.getElementById('explainer-video').paused);
   await page.locator('#explainer-video').evaluate(video => video.pause());
 });
+
+// Resource Timing omits unfinished transfers. Count encoded bytes as they arrive,
+// including a partially loaded video, at a fixed point before the first interaction.
+for (const profile of [
+  { name: 'desktop', viewport: { width: 1440, height: 900 } },
+  { name: 'mobile', viewport: { width: 390, height: 844 }, network: {
+    offline: false, latency: 150, downloadThroughput: 500000, uploadThroughput: 125000,
+  } },
+]) {
+  test.describe(profile.name, () => {
+    test.use({ viewport: profile.viewport, hasTouch: Boolean(profile.network) });
+    test('landing transfer and first screening interaction', async ({ page, browserName }, testInfo) => {
+      test.skip(browserName !== 'chromium', 'Encoded transfer progress requires Chromium CDP.');
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Network.enable');
+      if (profile.network) await cdp.send('Network.emulateNetworkConditions', profile.network);
+      const requests = new Map();
+      cdp.on('Network.responseReceived', ({ requestId, response }) => {
+        requests.set(requestId, { bytes: response.encodedDataLength,
+          video: response.url.includes('mettle-explainer.mp4') });
+      });
+      cdp.on('Network.dataReceived', ({ requestId, encodedDataLength }) => {
+        const entry = requests.get(requestId);
+        if (entry) entry.bytes += encodedDataLength;
+      });
+      cdp.on('Network.loadingFinished', ({ requestId, encodedDataLength }) => {
+        const entry = requests.get(requestId);
+        if (entry) entry.bytes = encodedDataLength;
+      });
+      await page.addInitScript(() => {
+        new PerformanceObserver(list => {
+          window.landingLcp = list.getEntries().at(-1).startTime;
+        }).observe({ type: 'largest-contentful-paint', buffered: true });
+      });
+      await page.goto('/', { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('#explainer-video')).toHaveAttribute('preload', 'auto');
+      await page.waitForFunction(() => performance.now() >= 3000 && window.landingLcp > 0);
+      const metrics = await page.evaluate(() => ({
+        sampleMs: performance.now(), lcpMs: window.landingLcp,
+        paused: document.querySelector('#explainer-video').paused,
+      }));
+      const entries = [...requests.values()];
+      metrics.transferBytes = entries.reduce((sum, entry) => sum + entry.bytes, 0);
+      metrics.videoBytes = entries.reduce((sum, entry) => sum + (entry.video ? entry.bytes : 0), 0);
+
+      // Measure a local decision to the frame after it paints. No session or grading request.
+      await page.goto('/test', { waitUntil: 'domcontentloaded' });
+      const full = page.locator('[data-difficulty="full"]');
+      await full.evaluate(button => {
+        button.addEventListener('pointerdown', event => {
+          const start = event.timeStamp;
+          button.addEventListener('click', () => {
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              window.selectionMs = performance.now() - start;
+            }));
+          }, { once: true });
+        }, { once: true });
+      });
+      if (profile.network) await full.tap();
+      else await full.click();
+      await expect(full).toHaveAttribute('aria-pressed', 'true');
+      await page.waitForFunction(() => window.selectionMs > 0);
+      metrics.firstDifficultySelectionMs = await page.evaluate(() => window.selectionMs);
+      const evidencePath = testInfo.outputPath('screening-performance.json');
+      fs.mkdirSync(path.dirname(evidencePath), { recursive: true });
+      fs.writeFileSync(evidencePath, JSON.stringify({ profile, metrics }, null, 2));
+      await testInfo.attach('screening-performance', {
+        path: evidencePath, contentType: 'application/json',
+      });
+      expect(metrics.paused).toBe(true);
+      expect(metrics.transferBytes).toBeGreaterThan(0);
+      expect(metrics.videoBytes).toBeLessThanOrEqual(metrics.transferBytes);
+    });
+  });
+}

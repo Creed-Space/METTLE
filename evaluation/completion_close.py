@@ -13,14 +13,16 @@ from evaluation.completion_catalogue import dump, holdouts
 from evaluation.completion_join_audit import audit
 from evaluation.completion_verify import read, matrices, archived
 from evaluation.completion_states import explore
+from evaluation.completion_tables import tables
+from evaluation.replay13 import verify_archive
 
 if not __debug__:
     raise RuntimeError("assertions required")
 
 
-def readouts(root):
+def readouts(root, archive_root):
     by_key = {}
-    for x in behaviour.source("identification", "results/readouts"):
+    for x in behaviour.source(archive_root, "identification", "results/readouts"):
         if x["phase"] not in ("context_old", "context_new"):
             continue
         case = (
@@ -46,7 +48,7 @@ def readouts(root):
         )
         by_key[k] = label
     assert len(by_key) == 12800
-    for x in behaviour.source("separate-scores", "results/trials"):
+    for x in behaviour.source(archive_root, "separate-scores", "results/trials"):
         if x["form"] == "context":
             assert (
                 by_key.pop(
@@ -65,7 +67,7 @@ def readouts(root):
             )
     assert not by_key
     rates = Counter()
-    for x in behaviour.source("judgement", "results/history"):
+    for x in behaviour.source(archive_root, "judgement", "results/history"):
         w = x["worker"]
         advice = "good" if x["due"] == x["recommendation"] else "bad"
         if any(
@@ -84,8 +86,9 @@ def readouts(root):
     print("12,800 two-probe speaker readouts and paired revision rows reconciled")
 
 
-def check(root):
-    root = root.resolve()
+def check(archive_root):
+    archive_root = archive_root.resolve()
+    root = verify_archive(archive_root)
     with TemporaryDirectory() as tmp:
         d = Path(tmp)
         (d / "main").symlink_to(root / "main", target_is_directory=True)
@@ -94,8 +97,9 @@ def check(root):
             root / "freeze/families.json"
         ).read_bytes()
         analysis.analyse(d)
-        behaviour.behaviour(d / "behaviour")
-        for sub in ("corrected", "behaviour"):
+        behaviour.behaviour(d / "behaviour", archive_root)
+        tables(root, d / "tables")
+        for sub in ("corrected", "behaviour", "tables"):
             for f in (root / sub).iterdir():
                 assert f.read_bytes() == (d / sub / f.name).read_bytes(), f.name
         assert json.loads(json.dumps(explore())) == json.loads(
@@ -106,11 +110,11 @@ def check(root):
             root / "integration.csv"
         ).read_bytes()
         print(
-            "clean recomputation matched both derived directories, state graph summary and integration table"
+            "clean recomputation matched three derived directories, state graph summary and integration table"
         )
-    readouts(root)
+    readouts(root, archive_root)
     matrices(root)
-    archived(root)
+    archived(root, archive_root)
     print("PASS")
 
 

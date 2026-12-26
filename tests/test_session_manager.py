@@ -31,6 +31,7 @@ from mettle.api_models import (
     MULTI_ROUND_SUITE,
     SessionStatus,
 )
+from mettle.protocol import SUITE_POLICY_VERSION
 from mettle.session_manager import (
     ACTIVE_SESSION_TTL,
     MAX_SESSIONS_PER_HOUR,
@@ -325,6 +326,7 @@ class TestSessionSecurityBoundaries:
             "entity_id": None,
             "difficulty": "standard",
             "suites": [LLM_DYNAMIC_SUITE],
+            "suite_policy_version": SUITE_POLICY_VERSION,
             "status": SessionStatus.CHALLENGES_GENERATED.value,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "expires_at": datetime.now(timezone.utc).isoformat(),
@@ -1615,3 +1617,183 @@ class TestCompletionQuotaPersistenceOrdering:
             await manager.submit_round_answer(session_id, 2, submitted)
 
         assert session_id in fake_redis._sets[_rate_key("multi-order", "active")]
+
+
+@pytest.mark.asyncio
+async def test_generation_and_storage_do_not_spend_the_response_window(
+    manager: SessionManager, fake_redis: FakeRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 100.0
+
+    async def delayed_generator():
+        nonlocal now
+        now += 12
+        return {}, {}
+
+    monkeypatch.setattr(session_manager_module.time, "time", lambda: now)
+    monkeypatch.setattr(session_manager_module, "llm_available", lambda: True)
+    monkeypatch.setattr(
+        "mettle.llm_challenges.generate_llm_challenges", delayed_generator
+    )
+    sid, _, meta = await manager.create_session(
+        "user1", [LLM_DYNAMIC_SUITE], allow_third_party_llm=True
+    )
+    assert meta["start_time"] == 112
+    assert datetime.fromisoformat(meta["created_at"]).timestamp() == 112
+    assert fake_redis._ttls[_key(sid)] == ACTIVE_SESSION_TTL - 12
+    assert (
+        datetime.fromisoformat(meta["expires_at"]).timestamp()
+        == 100 + ACTIVE_SESSION_TTL
+    )
+
+    sid, _, meta = await manager.create_session("user1", ["native"])
+    now += meta["time_budget_ms"] / 1000
+    original = manager.get_session
+
+    async def delayed_read(session_id: str):
+        nonlocal now
+        now += 1
+        return await original(session_id)
+
+    monkeypatch.setattr(manager, "get_session", delayed_read)
+    accepted = await manager.verify_single_shot(sid, "native", {})
+    assert accepted["snapshot"]["elapsed_ms"] == meta["time_budget_ms"]
+    assert not {"user_id", "vcp_token", "suite_results"} & accepted["snapshot"].keys()
+
+
+@pytest.mark.asyncio
+async def test_round_received_before_issuance_cannot_advance(
+    manager: SessionManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 100.0
+    monkeypatch.setattr(session_manager_module.time, "time", lambda: now)
+    sid, challenges, _ = await manager.create_session(
+        "user1", [MULTI_ROUND_SUITE], "easy"
+    )
+    answers: dict[str, dict[str, Any]] = {
+        key: {} for key in challenges[MULTI_ROUND_SUITE]["challenges"]
+    }
+    now = 103.0
+    first = await manager.submit_round_answer(sid, 1, answers, received_at=101.0)
+    assert first["snapshot"]["current_round"] == 1
+    assert first["time_remaining_ms"] == 42_000
+    with pytest.raises(ValueError, match="before round issuance"):
+        await manager.submit_round_answer(sid, 2, answers, received_at=102.0)
+    now = 103.5
+    final = await manager.submit_round_answer(sid, 2, answers)
+    assert final["snapshot"]["status"] == "completed"
+    feedback = await manager.get_round_feedback(sid, 2)
+    assert feedback and feedback["response_time_ms"] == 500
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("version", [None, "2026-12-26", "unknown"])
+async def test_old_session_cannot_mix_scoring_policies(
+    manager: SessionManager, fake_redis: FakeRedis, version: str | None
+) -> None:
+    sid, _, meta = await manager.create_session("user1", ["native", MULTI_ROUND_SUITE])
+    assert meta.pop("suite_policy_version") == SUITE_POLICY_VERSION
+    if version:
+        meta["suite_policy_version"] = version
+    await _inject_session(fake_redis, sid, meta)
+    with pytest.raises(ValueError, match="Start a new session"):
+        await manager.verify_single_shot(sid, "native", {})
+    with pytest.raises(ValueError, match="Start a new session"):
+        await manager.submit_round_answer(sid, 1, {})
+    assert await manager.get_session(sid) == meta
+
+
+@pytest.mark.asyncio
+async def test_overlapping_suites_return_each_committed_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.test_session_recovery import LockableRedis
+
+    redis = LockableRedis()
+    slow = SessionManager(redis)
+    fast = SessionManager(redis)
+    sid, _, meta = await slow.create_session("owner", ["adversarial", "native"])
+    first_read = asyncio.Event()
+    resume = asyncio.Event()
+    read = slow._owned_session
+
+    async def pause_once(*args: Any):
+        session = await read(*args)
+        if not first_read.is_set():
+            first_read.set()
+            await resume.wait()
+        return session
+
+    monkeypatch.setattr(slow, "_owned_session", pause_once)
+    pending = asyncio.create_task(
+        slow.verify_single_shot(sid, "native", {}, received_at=meta["start_time"] + 1)
+    )
+    await asyncio.wait_for(first_read.wait(), 2)
+    first = await fast.verify_single_shot(
+        sid, "adversarial", {}, received_at=meta["start_time"] + 2
+    )
+    resume.set()
+    final = await pending
+    assert first["snapshot"]["suites_completed"] == ["adversarial"]
+    assert final["snapshot"]["suites_completed"] == ["adversarial", "native"]
+    assert final["snapshot"]["status"] == "completed"
+    assert final["snapshot"]["elapsed_ms"] == 2000
+
+
+@pytest.mark.asyncio
+async def test_expiry_read_preserves_timely_request_waiting_for_auth(
+    fake_redis: FakeRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 100.0
+    monkeypatch.setattr(session_manager_module.time, "time", lambda: now)
+    writer = SessionManager(fake_redis)
+    reader = SessionManager(fake_redis)
+    sid, _, meta = await writer.create_session("owner", ["native"])
+    received_at = now + meta["time_budget_ms"] / 1000
+    now = received_at + 0.25
+    stored = await reader.get_session(sid)
+    assert stored
+    expired = await reader.settle_time_budget(stored)
+    assert expired["status"] == "expired"
+    assert stored["status"] == "challenges_generated"
+    with pytest.raises(ValueError, match="time budget exceeded"):
+        await reader.verify_single_shot(sid, "native", {}, expected_user_id="owner")
+    assert await reader.get_session_answers(sid) is not None
+    assert await reader.get_session(sid) == stored
+    result = await writer.verify_single_shot(
+        sid, "native", {}, expected_user_id="owner", received_at=received_at
+    )
+    assert result["snapshot"]["status"] == "completed"
+    assert result["snapshot"]["elapsed_ms"] == meta["time_budget_ms"]
+
+
+@pytest.mark.asyncio
+async def test_remaining_round_time_accounts_for_session_cap_and_persistence(
+    manager: SessionManager, fake_redis: FakeRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 100.0
+    monkeypatch.setattr(session_manager_module.time, "time", lambda: now)
+    sid, challenges, meta = await manager.create_session(
+        "owner", [MULTI_ROUND_SUITE], "easy"
+    )
+    meta["time_budget_ms"] = 4000
+    await _inject_session(fake_redis, sid, meta)
+    original = manager._write_session
+
+    async def delayed_write(*args: Any):
+        nonlocal now
+        await original(*args)
+        now += 0.5
+
+    monkeypatch.setattr(manager, "_write_session", delayed_write)
+    answers: dict[str, dict[str, Any]] = {
+        key: {} for key in challenges[MULTI_ROUND_SUITE]["challenges"]
+    }
+    now = 103.0
+    first = await manager.submit_round_answer(sid, 1, answers, received_at=101.0)
+    assert first["time_remaining_ms"] == 500
+    assert first["snapshot"]["elapsed_ms"] == 3500
+    now = 104.0
+    final = await manager.submit_round_answer(sid, 2, answers)
+    assert final["time_remaining_ms"] == 0
+    assert final["snapshot"]["elapsed_ms"] == 4000

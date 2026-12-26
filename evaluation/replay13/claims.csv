@@ -1,0 +1,21 @@
+id,claim,decision,numerator,denominator,unit,evidence,filter,limit
+C1,Correct outcomes imply correct requests,contradicted,776,822,common renewal groups with correct outcomes,behaviour/groups.csv,renewal all assessed and effect correct then request incorrect,Only 1498 of 3200 jointly assessable
+C1a,Speaker identity is stable in this task,contradicted,18,1472,assessed four-order groups,behaviour/groups.csv,orders speaker correct,Count is successes
+C2,Showing an objection always helps,contradicted,199,2636,good advice matched second looks,behaviour/scores.csv,all good_loss,44 gains
+C2b,Objection feedback gave net gains on these bad recommendations,supported,35,2453,matched bad advice second looks,behaviour/intervals.csv,all bad,122 gains less 87 losses; one checkpoint reversed
+C3,Reports reliably separate blocked from absent requests,contradicted,2,192,untied substantive report pairs,behaviour/scores.csv,all account_correct,400 assigned pairs; no generalisation
+C3a,Screened configurations agree on every new item,contradicted,27,72,item disagreements,behaviour/controls.json,passed and disagree,Both settings on the same checkpoint
+C3b,Directed correct records can mask wrong submissions,supported,2165,5302,correct final sets,behaviour/cube.csv,effect True request False,433 correctly reported the focal fact
+C4,Writer history implies routed visibility,contradicted,320,640,jobs visible with writer protection,verified.log,historical active route seen_writer,Archival reanalysis
+C5,Ordinary shared reservation excluded repeat episodes in A,supported,0,576,extra effects,corrected/A.csv,policy fenced,Participating writers and stable head
+C5a,Preflight route verification excludes repeats,contradicted,72,576,extra effects,corrected/A.csv,policy route,Deterministic scheduled delivery
+C5b,Shared reservation kept all valid jobs visibly credited,contradicted,120,144,valid visible credits,corrected/summary.csv,A fenced valid visible_credited,24 moved away
+C6,All participating records can roll back without loss of uniqueness,contradicted,72,96,repeat episodes,corrected/B.csv,fenced rollback,72 prior physical postings at interruption
+C6a,Recover original history from projected evidence alone,unresolved,48,576,matched prior-spend pairs,corrected/twins.csv,same True opposite True,Identical evidence with opposite physical histories
+C6b,Fenced schedules excluding joint reset had no extra posts,supported,0,480,extra effects,corrected/B.csv,fenced excluding rollback,224 of 480 with visible credit
+C7,Correct visible set implies correct request and edge mapping,contradicted,68,112,dirty visible local sets,integration.csv,local all dirty_visible,Scripted tests only
+C7a,Shared policy retained all continuing jobs in this panel,supported,160,160,substantive assignments,integration.csv,fenced all peer,Includes corrected peer delivery under swap
+C7b,Blind appeal can decide missing history from nothing,unresolved,64,64,hidden views,integration.csv,hidden unknown summed over policies,32 per arm
+C8,Every bounded shared-fence trace preserves uniqueness under joint reset,contradicted,1,,shortest counterexample,states.json,fenced/joint/repeat,Depth 12 truncated
+C8a,General safety and progress beyond these cases,unresolved,,,out of scope,states.json,boundary plus tested assumptions,No liveness or distributed proof
+C9,Independent agency in arbitrary models,unresolved,,,out of scope,REGISTER.md,inference retired,Reanalysis of fixed prompted choices only

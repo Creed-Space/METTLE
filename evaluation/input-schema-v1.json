@@ -7,7 +7,6 @@
   "required": [
     "dataset_version",
     "subject_class",
-    "suite",
     "expected_pass",
     "observed_pass"
   ],
@@ -18,20 +17,52 @@
       "maxLength": 64
     },
     "subject_class": {
-      "enum": ["becoming-mind", "human-assisted"]
+      "enum": [
+        "becoming-mind",
+        "human-assisted"
+      ]
     },
     "suite": {
       "type": "string",
       "minLength": 1,
       "maxLength": 128
     },
-    "expected_pass": {"type": "boolean"},
-    "observed_pass": {"type": "boolean"},
+    "expected_pass": {
+      "type": "boolean"
+    },
+    "observed_pass": {
+      "type": "boolean"
+    },
     "cohort": {
       "type": "string",
       "minLength": 1,
       "maxLength": 64,
-      "description": "Aggregate, non-identifying cohort label only."
+      "description": "Aggregate, non-identifying cohort label only.",
+      "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+    },
+    "tier": {
+      "enum": [
+        "bronze",
+        "silver",
+        "gold",
+        "platinum"
+      ]
+    },
+    "baseline_pass": {
+      "type": "boolean",
+      "description": "Baseline policy decision on the same observation. Include on every row or none."
     }
-  }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "suite"
+      ]
+    },
+    {
+      "required": [
+        "tier"
+      ]
+    }
+  ]
 }

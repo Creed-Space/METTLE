@@ -5,9 +5,14 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 CREDENTIAL_SCHEMA_VERSION = "1.1"
+# Issuance follows the live rubric. The proposed policy has fixture coverage
+# and a separate offline evaluator, with no activation switch on the public API.
 SUITE_POLICY_VERSION = "2026-08-14"
+CANDIDATE_SUITE_POLICY_VERSION = "2026-12-26"
 SUPPORTED_CREDENTIAL_SCHEMA_VERSIONS = frozenset({CREDENTIAL_SCHEMA_VERSION})
-SUPPORTED_SUITE_POLICY_VERSIONS = frozenset({SUITE_POLICY_VERSION})
+SUPPORTED_SUITE_POLICY_VERSIONS = frozenset(
+    {SUITE_POLICY_VERSION, CANDIDATE_SUITE_POLICY_VERSION}
+)
 
 # Verifiers may tolerate a small amount of ordinary clock drift. The value is
 # deliberately bounded and published in the credential transparency contract.
@@ -20,7 +25,7 @@ def utc_now() -> datetime:
 
 
 def credential_versions_supported(metadata: dict[str, object]) -> bool:
-    """Accept only credentials using the verifier's exact current semantics."""
+    """Recognize explicitly supported policies without reinterpreting old results."""
     schema_version = metadata.get("credential_schema_version")
     policy_version = metadata.get("suite_policy_version")
     return (

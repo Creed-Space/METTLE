@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import argparse
 import asyncio
+import json
 import os
 import sys
+import tempfile
+from pathlib import Path
 
 
 EXPECTED_TOOLS = {
@@ -22,13 +26,14 @@ EXPECTED_TOOLS = {
 }
 
 
-async def smoke() -> None:
+async def smoke(command: str, args: list[str], cwd: Path) -> None:
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
     params = StdioServerParameters(
-        command=sys.executable,
-        args=["-m", "mettle.mcp_server"],
+        command=command,
+        args=args,
+        cwd=str(cwd),
         env={**os.environ, "METTLE_API_URL": "https://mettle.sh/api"},
     )
     async with stdio_client(params) as (read, write):
@@ -43,8 +48,48 @@ async def smoke() -> None:
         )
     if "mettle_auto_verify" in names:
         raise RuntimeError("forbidden automatic solver is present")
-    print("installed MCP smoke passed: 11 approved tools")
+    print(f"installed MCP smoke passed ({command}): 11 approved tools")
+
+
+async def main(wheel_dir: Path | None) -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        cwd = Path(directory)
+        await smoke(sys.executable, ["-m", "mettle.mcp_server"], cwd)
+        if wheel_dir is None:
+            return
+
+        manifest = Path(__file__).resolve().parents[2] / "server.json"
+        (package,) = json.loads(manifest.read_text())["packages"]
+        name, version = package["identifier"], package["version"]
+        (extra,) = package["runtimeArguments"]
+        if (
+            package["registryType"] != "pypi"
+            or package["runtimeHint"] != "uvx"
+            or package["transport"]["type"] != "stdio"
+            or name != "mettle-verifier"
+            or extra
+            != {"type": "named", "name": "--with", "value": f"{name}[mcp]=={version}"}
+        ):
+            raise RuntimeError("Unexpected MCP registry launch recipe")
+        # Resolve this build even if the same version already exists on PyPI.
+        (wheel,) = wheel_dir.resolve().glob("*.whl")
+        constraint = cwd / "constraint.txt"
+        constraint.write_text(f"{name} @ {wheel.as_uri()}\n")
+        await smoke(
+            package["runtimeHint"],
+            [
+                "--isolated",
+                "--constraints",
+                str(constraint),
+                extra["name"],
+                extra["value"],
+                f"{name}@{version}",
+            ],
+            cwd,
+        )
 
 
 if __name__ == "__main__":
-    asyncio.run(smoke())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--registry-wheel-dir", type=Path)
+    asyncio.run(main(parser.parse_args().registry_wheel_dir))

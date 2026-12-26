@@ -122,6 +122,115 @@ def release_section(notes: str, version: str) -> tuple[str, dict[str, str]]:
     return rendered, sections
 
 
+# Each scope names the outstanding decision, including compound requirements.
+GATES = {
+    "C1": ("human", "protocol", "External replay and harvesting review"),
+    "C2": (
+        "production",
+        "credentials",
+        "Published issuer keys and independent staging verification",
+    ),
+    "C3": ("production", "runtime", "Holder soak and failover replay rejection"),
+    "C4": ("production", "runtime", "Restart, backup, restore and failover drills"),
+    "C5": ("production", "security", "Deployed log and edge redaction review"),
+    "C6": ("production", "privacy", "Configured retention and deletion verification"),
+    "C7": (
+        "human",
+        "protocol",
+        "Rights-cleared held-out evaluation and independent protocol review",
+    ),
+    "C8": ("human", "accessibility", "Accessibility, privacy and bilateral review"),
+    "C9": (
+        "production",
+        "release",
+        "Both public revisions and eleven-tool MCP re-probe",
+    ),
+}
+
+
+def open_index(source_sha: str) -> dict[str, Any]:
+    return {
+        "schema_version": "1.0",
+        "source_sha": source_sha,
+        "claims": [
+            {
+                "claim": claim,
+                "source_sha": source_sha,
+                "evidence_class": kind,
+                "owner": owner,
+                "scope": scope,
+                "disposition": "open",
+                "open_limitation": f"Pending evidence for {scope}",
+                "receipt_sha256": None,
+            }
+            for claim, (kind, owner, scope) in GATES.items()
+        ],
+    }
+
+
+def assurance_index(dist: Path, source_sha: str, *, required: bool) -> dict[str, Any]:
+    """Check preserved evidence without deriving approval from build success."""
+    path = dist / "ASSURANCE-INDEX.json"
+    if not required and not path.exists():
+        return open_index(source_sha)
+    if not path.is_file():
+        raise ValueError("missing assurance index")
+    index = json.loads(path.read_text(encoding="utf-8"))
+    if index.get("schema_version") != "1.0" or index.get("source_sha") != source_sha:
+        raise ValueError("unsupported or stale assurance index")
+    entries = index.get("claims", [])
+    if len(entries) != len(GATES) or {e.get("claim") for e in entries} != set(GATES):
+        raise ValueError("assurance index requires exactly one entry per claim C1-C9")
+    for entry in entries:
+        claim = entry["claim"]
+        kind, owner, scope = GATES[claim]
+        binding = {
+            "claim": claim,
+            "source_sha": source_sha,
+            "evidence_class": kind,
+            "owner": owner,
+            "scope": scope,
+        }
+        if any(entry.get(k) != v for k, v in binding.items()):
+            raise ValueError(f"{claim} wrong evidence binding")
+        receipt = dist / f"ASSURANCE-{claim}.json"
+        if entry.get("disposition") == "open":
+            limitation = entry.get("open_limitation")
+            if (
+                not isinstance(limitation, str)
+                or not limitation.strip()
+                or entry.get("receipt_sha256") is not None
+                or receipt.exists()
+            ):
+                raise ValueError(
+                    f"{claim} needs an explicit open limitation without a receipt"
+                )
+            continue
+        if (
+            entry.get("disposition") != "satisfied"
+            or entry.get("open_limitation", "") != ""
+            or not receipt.is_file()
+            or receipt.is_symlink()
+            or entry.get("receipt_sha256") != sha256(receipt)
+        ):
+            raise ValueError(f"{claim} missing or inconsistent receipt")
+        proof = json.loads(receipt.read_text(encoding="utf-8"))
+        if (
+            any(proof.get(k) != v for k, v in binding.items())
+            or proof.get("disposition") != "satisfied"
+            or proof.get("superseded") is not False
+        ):
+            raise ValueError(f"{claim} stale, superseded or wrong-class receipt")
+        fields = ["reviewer", "observed_at", "evidence"]
+        if kind == "production":
+            fields.append("topology")
+        if any(
+            not isinstance(proof.get(k), str) or not proof[k].strip() for k in fields
+        ):
+            raise ValueError(f"{claim} incomplete receipt")
+    return index
+
+
 def build_manifest(
     *,
     dist: Path,
@@ -130,6 +239,7 @@ def build_manifest(
     tag: str,
     output: Path,
     release_body: Path,
+    require_evidence: bool = False,
 ) -> dict[str, Any]:
     if not dist.is_dir():
         raise ValueError(f"release artifact directory does not exist: {dist}")
@@ -141,6 +251,7 @@ def build_manifest(
         raise ValueError("source SHA must be a full 40 or 64 character lowercase hash")
 
     _validate_distribution_evidence(dist, source_sha)
+    index = assurance_index(dist, source_sha, required=require_evidence)
 
     notes_text = notes_path.read_text(encoding="utf-8")
     rendered_notes, sections = release_section(notes_text, version)
@@ -162,7 +273,8 @@ def build_manifest(
         raise ValueError("release manifest requires at least one built artifact")
 
     manifest = {
-        "manifest_schema_version": "1.0",
+        "manifest_schema_version": "1.1",
+        "assurance_index": index,
         "source_sha": source_sha,
         "tag": tag,
         "package_version": version,
@@ -190,7 +302,18 @@ def main() -> int:
     parser.add_argument("--tag", required=True)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--release-body", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--prepare-evidence", action="store_true")
+    mode.add_argument("--require-evidence", action="store_true")
     args = parser.parse_args()
+    if args.prepare_evidence:
+        if not re.fullmatch(r"[0-9a-f]{40}", args.source_sha):
+            parser.error("expected full candidate SHA")
+        index = assurance_index(args.dist, args.source_sha, required=False)
+        path = args.dist / "ASSURANCE-INDEX.json"
+        if not path.exists():
+            path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+        return 0
     output = args.output or args.dist / "RELEASE-MANIFEST.json"
     release_body = args.release_body or args.dist / "RELEASE-NOTES.md"
     manifest = build_manifest(
@@ -200,6 +323,7 @@ def main() -> int:
         tag=args.tag,
         output=output,
         release_body=release_body,
+        require_evidence=args.require_evidence,
     )
     print(
         f"Release manifest covers {len(manifest['artifacts'])} artifacts at "

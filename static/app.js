@@ -62,6 +62,7 @@ const elements = {
     errorMessage: document.getElementById('error-message'),
     errorTitle: document.getElementById('error-title'),
     errorRestartBtn: document.getElementById('error-restart-btn'),
+    checkSessionBtn: document.getElementById('check-session-btn'),
     retryResultBtn: document.getElementById('retry-result-btn'),
 };
 
@@ -86,6 +87,7 @@ function syncDifficultyCards() {
 async function apiCall(endpoint, method = 'GET', body = null) {
     const options = {
         method,
+        cache: 'no-store',
         headers: {
             'Content-Type': 'application/json',
         },
@@ -148,13 +150,11 @@ async function apiCall(endpoint, method = 'GET', body = null) {
 // Timer
 function startTimer(timeLimitMs) {
     stopTimer();
-    const startTime = performance.now();
     let lastDisplayed = '';
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const updateTimer = () => {
-        const elapsed = performance.now() - startTime;
-        const remaining = Math.max(0, timeLimitMs - elapsed);
+        const remaining = Math.max(0, state.deadline - performance.now());
         const ratio = timeLimitMs > 0 ? remaining / timeLimitMs : 0;
         const nextText = remaining <= 0 ? 'Time\u2019s up' : `${(remaining / 1000).toFixed(1)}s`;
 
@@ -190,10 +190,10 @@ function startTimer(timeLimitMs) {
         }
     };
 
-    updateTimer();
     if (reducedMotion || typeof window.requestAnimationFrame !== 'function') {
         state.timerInterval = setInterval(updateTimer, 100);
     }
+    updateTimer();
 }
 
 function stopTimer() {
@@ -224,7 +224,12 @@ function updateProgress() {
 }
 
 // Challenge Display
-function displayChallenge(challenge, previousFeedback = null) {
+function displayChallenge(challenge, remainingMs, previousFeedback = null) {
+    // Remaining time is a server snapshot. A status read cannot extend an existing window.
+    const remaining = remainingMs ?? challenge.time_limit_ms;
+    const deadline = performance.now() + Math.min(remaining, challenge.time_limit_ms);
+    const same = state.currentChallenge?.id === challenge.id;
+    state.deadline = same ? Math.min(state.deadline, deadline) : deadline;
     state.currentChallenge = challenge;
 
     // Format challenge type for display
@@ -236,10 +241,10 @@ function displayChallenge(challenge, previousFeedback = null) {
 
     // Display time limit
     const seconds = (challenge.time_limit_ms / 1000).toFixed(1);
-    elements.timeLimit.textContent = `Time limit: ${seconds}s`;
+    elements.timeLimit.textContent = `Limit ${seconds}s · Approximate countdown`;
 
     // Start every timed task in view, without spending its budget on a smooth scroll.
-    elements.answerInput.value = '';
+    if (!same) elements.answerInput.value = '';
     window.scrollTo({ top: 0, behavior: 'instant' });
     elements.answerInput.focus({ preventScroll: true });
     elements.answerInput.scrollIntoView({ block: 'nearest', behavior: 'instant' });
@@ -269,6 +274,16 @@ function formatSeconds(ms, digits) {
     return `${(ms / 1000).toFixed(digits)}s`;
 }
 
+function missReason(result) {
+    const flags = result.details || {};
+    if (flags.error === 'Challenge expired') return 'Challenge expired';
+    if (flags.time_ok !== false) return 'Incorrect answer';
+    const incorrect = flags.correct_answer === false || flags.instruction_followed === false
+        || flags.factual_correct === false || flags.semantically_consistent === false
+        || flags.natural_variation === false || flags.error;
+    return incorrect ? 'Incorrect answer and over the time limit' : 'Over the time limit';
+}
+
 // Create a result item element safely using DOM methods
 function createResultItem(result) {
     const item = document.createElement('div');
@@ -280,7 +295,7 @@ function createResultItem(result) {
 
     const timeSpan = document.createElement('span');
     timeSpan.className = 'time';
-    timeSpan.textContent = `${formatSeconds(result.response_time_ms, 2)} / ${formatSeconds(result.time_limit_ms, 1)}`;
+    timeSpan.textContent = `${result.response_time_ms} ms / ${result.time_limit_ms} ms`;
 
     const statusSpan = document.createElement('span');
     statusSpan.className = `status ${result.passed ? 'pass' : 'fail'}`;
@@ -300,6 +315,12 @@ function createResultItem(result) {
     item.appendChild(typeSpan);
     item.appendChild(timeSpan);
     item.appendChild(statusSpan);
+    if (!result.passed) {
+        const reason = document.createElement('span');
+        reason.className = 'miss-reason';
+        reason.textContent = missReason(result);
+        item.appendChild(reason);
+    }
     item.appendChild(bar);
 
     return item;
@@ -393,6 +414,14 @@ function describeError(phase, error) {
 
     if (status === 401 || status === 403) {
         nextStep = 'This page lost track of its session. Start over to begin a new session.';
+    } else if (phase === 'check' || phase === 'answer') {
+        if (status === 404 || status === 410) {
+            nextStep = 'This session is no longer available. Start over to begin a new session.';
+        } else if (status === 409 || status === 429 || phase === 'check') {
+            nextStep = 'Your answer is still unconfirmed. Wait a moment, then select Check session.';
+        } else {
+            nextStep = 'Select Check session to see whether your answer was recorded before sending it again.';
+        }
     } else if (status === 429) {
         nextStep = detail.startsWith('Daily limit reached')
             ? (detail.includes('00:00 UTC')
@@ -401,14 +430,8 @@ function describeError(phase, error) {
             : phase === 'result'
                 ? 'Wait a minute, then select Retry Result.'
                 : 'Wait a minute, then start over.';
-    } else if (phase === 'answer') {
-        if (status === undefined || status === 503) {
-            nextStep = 'Your last answer may not have been saved, so this session cannot continue here. Wait a minute, then start over.';
-        } else {
-            nextStep = 'Start over to begin a new session.';
-        }
     } else if (phase === 'result') {
-        if (status === 404) {
+        if (status === 404 || status === 410) {
             nextStep = 'This session has expired. Start over to begin a new session.';
         } else if (status === undefined || status === 409 || status === 503) {
             nextStep = 'Your answers are recorded, but the result could not be loaded. Select Retry Result.';
@@ -429,7 +452,10 @@ function showError(phase, error) {
     stopTimer();
     const { title, message } = describeError(phase, error);
     console.error('[METTLE]', message);
-    elements.errorTitle.textContent = title;
+    const checking = (phase === 'answer' || phase === 'check')
+        && ![401, 403, 404, 410].includes(error.status);
+    elements.checkSessionBtn.classList.toggle('hidden', !checking);
+    elements.errorTitle.textContent = checking ? 'Answer pending' : title;
     elements.errorMessage.textContent = message;
     elements.retryResultBtn.classList.toggle('hidden', !resultPending);
     showScreen('error');
@@ -463,7 +489,7 @@ async function handleStart() {
 
         updateProgress();
         showScreen('challenge');
-        displayChallenge(data.current_challenge);
+        displayChallenge(data.current_challenge, data.remaining_ms);
 
     } catch (error) {
         showError('start', error);
@@ -499,14 +525,12 @@ async function handleSubmit() {
         if (state !== run) return;
 
         const result = data.result;
-        // A pass needs a correct answer within the limit. An expired challenge
-        // reports no time_ok, so it reads as over the limit.
-        const timeOk = Boolean(result.details && result.details.time_ok);
+        if (!result || (data.session_complete !== true && !data.next_challenge?.id)) {
+            throw new Error('The server sent an incomplete reply.');
+        }
         const message = result.passed
             ? `Previous answer: correct (${formatSeconds(result.response_time_ms, 2)}).`
-            : timeOk
-                ? 'Previous answer: incorrect.'
-                : 'Previous answer: over the time limit.';
+            : `Previous answer: ${missReason(result).toLowerCase()}.`;
 
         state.completedChallenges++;
         updateProgress();
@@ -519,7 +543,7 @@ async function handleSubmit() {
             // The server starts the next challenge timer with this response. Render it
             // immediately so client-side feedback never consumes the participant's time.
             advanced = true;
-            displayChallenge(data.next_challenge, { passed: result.passed, message });
+            displayChallenge(data.next_challenge, data.remaining_ms, { passed: result.passed, message });
         }
 
     } catch (error) {
@@ -528,6 +552,41 @@ async function handleSubmit() {
         if (state === run && !advanced) {
             elements.submitBtn.disabled = false;
             elements.submitBtn.classList.remove('loading');
+        }
+    }
+}
+
+async function handleCheckSession() {
+    const run = state;
+    const button = elements.checkSessionBtn;
+    if (!run.sessionId || button.disabled || button.classList.contains('hidden')) return;
+    button.disabled = true;
+    button.classList.add('loading');
+    try {
+        const data = await apiCall(`/session/${encodeURIComponent(run.sessionId)}`);
+        if (state !== run) return;
+        if (data.status === 'completed') {
+            displayResult(data.result);
+            return;
+        }
+        if (data.status !== 'in_progress' || !data.current_challenge?.id) {
+            throw new Error('Session status unavailable.');
+        }
+        const same = data.current_challenge.id === run.currentChallenge.id;
+        run.completedChallenges = data.completed_challenges;
+        updateProgress();
+        showScreen('challenge');
+        displayChallenge(data.current_challenge, data.remaining_ms, {
+            passed: !same,
+            message: same ? 'This challenge is still waiting for an answer. Submit when ready.'
+                : 'The server recorded your answer. Continue with this challenge.',
+        });
+    } catch (error) {
+        if (state === run) showError('check', error);
+    } finally {
+        if (state === run) {
+            button.disabled = false;
+            button.classList.remove('loading');
         }
     }
 }
@@ -543,7 +602,7 @@ async function handleRetryResult() {
     } catch (error) {
         if (state !== run) return;
         // Retrying cannot recover a session that is gone or no longer this page's.
-        if (error instanceof Error && [401, 403, 404].includes(error.status)) {
+        if (error instanceof Error && [401, 403, 404, 410].includes(error.status)) {
             resultPending = false;
         }
         showError('result', error);
@@ -566,6 +625,9 @@ function handleRestart() {
     }
     elements.retryResultBtn.classList.add('hidden');
     resetResultButtons();
+    elements.checkSessionBtn.classList.add('hidden');
+    elements.checkSessionBtn.disabled = false;
+    elements.checkSessionBtn.classList.remove('loading');
     // Reset state
     state = {
         sessionId: null,
@@ -644,6 +706,7 @@ if (elements.startBtn) {
     elements.submitBtn.addEventListener('click', handleSubmit);
     elements.restartBtn.addEventListener('click', handleRestart);
     elements.errorRestartBtn.addEventListener('click', handleRestart);
+    elements.checkSessionBtn.addEventListener('click', handleCheckSession);
     elements.retryResultBtn.addEventListener('click', handleRetryResult);
     if (elements.cancelScreeningBtn) {
         elements.cancelScreeningBtn.addEventListener('click', handleRestart);

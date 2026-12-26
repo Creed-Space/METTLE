@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Promote one reviewed release commit to bound Render production services."""
+"""Retired Render promotion tool. Historical fixtures only."""
 
 from __future__ import annotations
 
@@ -510,4 +510,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] not in (["--help"], ["-h"]):
+        raise SystemExit("Render is retired. Historical fixtures only.")
     main()

@@ -7,7 +7,7 @@ earlier design described mechanisms that the shipped suites do not run, such as
 latency fingerprinting, contradiction traps, and steganography. That text
 is kept under [Historical design (not implemented)](#historical-design-not-implemented).
 
-> **Credential boundary:** A METTLE badge or VCP credential attests that one session met a named challenge policy at a stated tier and time. Suite names frame research questions; they do not describe guaranteed properties of the respondent, and a fail does not show that a property is absent. Each authenticated-suite tier requires a complete contiguous range of credential-eligible suites. Under the current suite policy, Suites 6 through 9 and 11 are not credential-eligible, so the authenticated API issues Bronze at most today. Suite 12 is supplemental and never raises a tier. Current suite policy: `2026-08-14`.
+> **Credential boundary:** A METTLE badge or VCP credential attests that one session met a named challenge policy at a stated tier and time. Suite names frame research questions; they do not describe guaranteed properties of the respondent, and a fail does not show that a property is absent. Each authenticated-suite tier requires a complete contiguous range of credential-eligible suites. Under the current suite policy, Suites 6 through 9 and 11 are not credential-eligible, so the authenticated API issues Bronze at most today. Suite 12 is supplemental and never raises a tier. Local candidate [2026-12-26](POLICY_2026-12-26.md) awaits review.
 
 ---
 
@@ -42,8 +42,8 @@ Common mechanics:
   output fresh for each session. Suites 6 to 9 send fixed prompts.
 * An authenticated session has one time budget: 30 seconds for each selected suite,
   plus the novel-reasoning budget when Suite 10 is selected. The server enforces it
-  from its own clock. Suites 1 to 9 and 11 do not score response time. Suite 10's
-  curve weights each round's server-measured duration, and Suite 12 scales each model
+  from its own clock. Suites 1 to 9 and 11 do not score response time. Suite 10
+  includes the trend in round duration in its weighted score. Suite 12 scales each model
   score down when the session's elapsed time exceeds that challenge's limit (15, 10,
   or 20 seconds).
 * Suites 6 to 9 and 11 score what the respondent says about itself with simple
@@ -72,7 +72,9 @@ between 0 and 1 for each of five fresh arithmetic claims, some of them deliberat
 off by a small amount.
 
 **Passes when:** the first letters spell the target exactly and the confidences,
-given for every claim, achieve a Brier score below the policy threshold.
+given for every claim, achieve mean squared error below 0.15 against
+smoothed targets of 0.99 for true and 0.01 for false. The legacy field
+`brier_score` stores that value. The offline proposal uses binary outcomes.
 
 **Tier evidence:** yes. There is no embedding, steganography, or hidden-pattern task.
 The score is not a substrate classifier.
@@ -84,7 +86,10 @@ vary, followed by the five answers (the server measures the variance as mean pai
 word-set distance, and each answer must be at least three words long); a prediction of
 its exact response to a deterministic task,
 followed by the response; and confidences for five arithmetic claims before and after
-reflection, plus a single confidence in those confidences.
+reflection, plus an estimate of one minus the post-reflection smoothed squared error.
+The forecast part requires loss below 0.15, stability (one minus mean absolute
+change) above 0.9 and an estimate within 0.25 of the observed forecast quality.
+Neither the loss nor its complement isolates statistical calibration.
 
 **Passes when:** at least two of the three parts pass. Each part is recomputed on the
 server from the raw submission; a submitted score or pass flag is ignored.
@@ -228,6 +233,11 @@ compares just two points, so it is normally either +1 or -1: accuracy of 0.5, 0.
 so under the current policy a pass does not change the tier. The curve is behavioral
 evidence. Relays, tools, and
 deliberate imitation remain possible.
+
+The [offline scoring proposal](POLICY_2026-12-26.md) instead holds output
+counts fixed and reports accuracy, improvement and time separately. It is
+available only through explicit offline generator calls. No API parameter
+selects that rubric.
 
 ## Suite 11: Governance Self-Report
 

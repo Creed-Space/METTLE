@@ -51,6 +51,7 @@ from mettle.challenge_adapter import SUITE_REGISTRY
 from mettle.errors import error_responses
 from mettle.llm_challenges import is_available as llm_challenges_available
 from mettle.presence import issuer_signed_session_presence
+from mettle.protocol import SUITE_POLICY_VERSION
 from mettle.rate_limit import CREDENTIAL_STATUS_RATE_LIMIT, limiter
 from redis.exceptions import RedisError
 
@@ -60,7 +61,8 @@ from mettle.session_manager import (
     SessionManager,
     SessionNotFoundError,
     SessionRateLimitError,
-    _compute_session_elapsed_ms,
+    public_status,
+    session_deadline,
 )
 
 
@@ -255,6 +257,9 @@ async def create_session(
         return CreateSessionResponse(
             session_id=session_id,
             created_at=datetime.fromisoformat(meta["created_at"]),
+            suite_policy_version=meta.get("suite_policy_version"),
+            server_time=datetime.now(timezone.utc),
+            deadline_at=session_deadline(meta),
             expires_at=datetime.fromisoformat(meta["expires_at"]),
             suites=meta["suites"],
             challenges=challenges,
@@ -319,30 +324,16 @@ async def get_session_status(
         )
 
     session = await mgr.settle_time_budget(session)
-    elapsed_ms = _compute_session_elapsed_ms(session)
-
-    return SessionStatusResponse(
-        session_id=session_id,
-        status=session["status"],
-        suites=session["suites"],
-        created_at=datetime.fromisoformat(session["created_at"]),
-        expires_at=datetime.fromisoformat(session["expires_at"]),
-        current_round=session.get("current_round"),
-        suites_completed=session.get("suites_completed", []),
-        presence=(
-            PresenceState.model_validate(
-                issuer_signed_session_presence(
-                    session.get("presence"),
-                    session_id=session_id,
-                    completed=session["status"] == "completed",
-                )
-            )
-            if session.get("presence")
-            else None
-        ),
-        elapsed_ms=elapsed_ms,
-        time_budget_ms=session.get("time_budget_ms"),
-        current_challenge=await mgr.outstanding_challenge(session),
+    return SessionStatusResponse.model_validate(
+        public_status(
+            session,
+            issuer_signed_session_presence(
+                session.get("presence"),
+                session_id=session_id,
+                completed=session["status"] == "completed",
+            ),
+            await mgr.outstanding_challenge(session),
+        )
     )
 
 
@@ -389,6 +380,7 @@ async def cancel_session(
 )
 async def verify_single_shot(
     request: VerifyRequest,
+    raw_request: Request,
     user: AuthUser,
     mgr: MettleManager,
     session_id: str = Path(description="Session ID"),
@@ -405,6 +397,7 @@ async def verify_single_shot(
             request.answers,
             request.presence_proof.model_dump() if request.presence_proof else None,
             expected_user_id=user.user_id,
+            received_at=getattr(raw_request.state, "body_received_at", None),
         )
 
         logger.info(
@@ -424,6 +417,7 @@ async def verify_single_shot(
             details=result["details"],
             presence=result.get("presence"),
             next_challenge=result.get("next_challenge"),
+            snapshot=result["snapshot"],
         )
 
     except RedisError as e:
@@ -467,6 +461,7 @@ async def verify_single_shot(
 )
 async def submit_round_answer(
     request: RoundAnswerRequest,
+    raw_request: Request,
     user: AuthUser,
     mgr: MettleManager,
     session_id: str = Path(description="Session ID"),
@@ -485,6 +480,7 @@ async def submit_round_answer(
             request.answers,
             request.presence_proof.model_dump() if request.presence_proof else None,
             expected_user_id=user.user_id,
+            received_at=getattr(raw_request.state, "body_received_at", None),
         )
 
         return RoundFeedbackResponse(
@@ -496,6 +492,7 @@ async def submit_round_answer(
             next_round_data=result.get("next_round_data"),
             presence=result.get("presence"),
             next_challenge=result.get("next_challenge"),
+            snapshot=result["snapshot"],
         )
 
     except RedisError as e:
@@ -701,6 +698,11 @@ async def get_session_result(
 
         vcp_attestation = await mgr.get_cached_credential(session_id)
         if vcp_attestation is None:
+            if session.get("suite_policy_version") != SUITE_POLICY_VERSION:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Scoring policy changed. Start a new session for issuance.",
+                )
             issuer_key_id = "mettle-vcp-v1"
             try:
                 from mettle.signing import get_public_key_info
