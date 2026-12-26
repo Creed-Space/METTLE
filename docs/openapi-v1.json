@@ -3168,7 +3168,7 @@
         ]
       },
       "get": {
-        "description": "Get current status of an authenticated screening session.\n\nA session whose time budget has run out reports `expired`, even if nothing\nhas been submitted since.",
+        "description": "Get current status of an authenticated screening session.\n\nA session whose time budget has run out reports `expired`, even if nothing\nhas been submitted since. Unfinished attempts from an incompatible policy\nalso report `expired`. Start a new session instead of resubmitting.",
         "operationId": "get_session_status_api_mettle_sessions__session_id__get",
         "parameters": [
           {
@@ -3223,16 +3223,6 @@
               }
             },
             "description": "Session not found or expired"
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            },
-            "description": "An unfinished session uses an incompatible policy. Start a new session."
           },
           "422": {
             "content": {

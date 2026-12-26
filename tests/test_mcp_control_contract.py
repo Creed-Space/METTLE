@@ -864,3 +864,14 @@ async def test_gone_legacy_refresh_keeps_receipt_without_offering_another_read()
     assert envelope["outcome"] == "succeeded"
     assert envelope["receipt"]["accepted"]
     assert [a["operation"] for a in envelope["actions"]] == ["mettle_start_v2_session"]
+
+
+async def test_expired_authenticated_status_offers_only_a_fresh_attempt():
+    reply = {"session_id": "ses_old", "status": "expired", "suites": ["native"]}
+    with patch.object(mcp_server, "api_call", AsyncMock(return_value=reply)):
+        response = await mcp_server.call_tool(
+            "mettle_get_session", {"session_id": "ses_old", "profile": "authenticated"}
+        )
+    envelope = _assert_valid(response)
+    assert envelope["snapshot"]["terminal"] is True
+    assert [a["operation"] for a in envelope["actions"]] == ["mettle_start_v2_session"]

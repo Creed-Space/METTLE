@@ -406,7 +406,15 @@ def test_legacy_attempt_requires_restart_only_for_its_owner(
     old = json.loads(fake_redis._store[key])
     old.pop("suite_policy_version")
     fake_redis._store[key] = json.dumps(old)
-    for route in ("", "/rounds/1/feedback", "/result"):
+    assert other.get(url).status_code == 403
+    response = owner.get(url)
+    assert response.status_code == 200
+    snapshot = response.json()
+    assert snapshot["status"] == "expired"
+    assert snapshot["current_challenge"] is None
+    assert snapshot["deadline_at"] is None
+    assert snapshot["elapsed_ms"] >= 0
+    for route in ("/rounds/1/feedback", "/result"):
         assert other.get(url + route).status_code == 403
         assert owner.get(url + route).status_code == 410
     for route, body in (

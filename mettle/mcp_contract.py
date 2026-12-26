@@ -500,6 +500,8 @@ def session_actions(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
     """Derive only actions that are valid from the caller-visible snapshot."""
     session_id = snapshot["session_id"]
     if snapshot["terminal"]:
+        if snapshot["status"] == "expired" and snapshot["profile"] == "authenticated":
+            return [authenticated_restart()]
         if snapshot["status"] == "completed":
             operation = (
                 "mettle_get_result"

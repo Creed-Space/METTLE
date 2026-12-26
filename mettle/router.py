@@ -136,18 +136,20 @@ _AUTH_ERRORS = {401: "API key missing or invalid"}
 _SESSION_ERRORS = _AUTH_ERRORS | {
     403: "The session belongs to another API key",
     404: "Session not found or expired",
-    410: "An unfinished session uses an incompatible policy. Start a new session.",
     503: "Session storage is temporarily unavailable",
 }
-_SUBMISSION_ERRORS = _SESSION_ERRORS | {
+_ATTEMPT_ERRORS = _SESSION_ERRORS | {
+    410: "An unfinished session uses an incompatible policy. Start a new session.",
+}
+_SUBMISSION_ERRORS = _ATTEMPT_ERRORS | {
     400: "The session, suite, round or answer cannot be accepted in its current state",
     409: "Another request for this session is still being processed",
 }
 
 
-def _require_compatible_attempt(session: dict[str, Any]) -> None:
+def _requires_restart(session: dict[str, Any]) -> bool:
     """Check after ownership, preserving terminal results and cancellation."""
-    if (
+    return (
         session["status"]
         in (
             SessionStatus.CREATED,
@@ -155,9 +157,13 @@ def _require_compatible_attempt(session: dict[str, Any]) -> None:
             SessionStatus.IN_PROGRESS,
         )
         and session.get("suite_policy_version") != SUITE_POLICY_VERSION
-    ):
+    )
+
+
+def _require_compatible_attempt(session: dict[str, Any]) -> None:
+    if _requires_restart(session):
         raise HTTPException(
-            status_code=status.HTTP_410_GONE, detail=_SESSION_ERRORS[410]
+            status_code=status.HTTP_410_GONE, detail=_ATTEMPT_ERRORS[410]
         )
 
 
@@ -328,7 +334,8 @@ async def get_session_status(
     """Get current status of an authenticated screening session.
 
     A session whose time budget has run out reports `expired`, even if nothing
-    has been submitted since.
+    has been submitted since. Unfinished attempts from an incompatible policy
+    also report `expired`. Start a new session instead of resubmitting.
     """
     session = await mgr.get_session(session_id)
 
@@ -343,7 +350,11 @@ async def get_session_status(
         )
 
     session = await mgr.settle_time_budget(session)
-    _require_compatible_attempt(session)
+    if _requires_restart(session):
+        # Keep status readable without disclosing another prompt or renewing the budget.
+        snapshot = public_status(session, None, None)
+        snapshot.update(status=SessionStatus.EXPIRED, deadline_at=None)
+        return SessionStatusResponse.model_validate(snapshot)
     return SessionStatusResponse.model_validate(
         public_status(
             session,
@@ -459,7 +470,7 @@ async def verify_single_shot(
         raise _session_busy() from e
     except SessionPolicyError as e:
         raise HTTPException(
-            status_code=status.HTTP_410_GONE, detail=_SESSION_ERRORS[410]
+            status_code=status.HTTP_410_GONE, detail=_ATTEMPT_ERRORS[410]
         ) from e
     except ValueError as e:
         raise HTTPException(
@@ -538,7 +549,7 @@ async def submit_round_answer(
         raise _session_busy() from e
     except SessionPolicyError as e:
         raise HTTPException(
-            status_code=status.HTTP_410_GONE, detail=_SESSION_ERRORS[410]
+            status_code=status.HTTP_410_GONE, detail=_ATTEMPT_ERRORS[410]
         ) from e
     except ValueError as e:
         raise HTTPException(
@@ -557,7 +568,7 @@ async def submit_round_answer(
 @router.get(
     "/sessions/{session_id}/rounds/{round_num}/feedback",
     responses=error_responses(
-        _SESSION_ERRORS
+        _ATTEMPT_ERRORS
         | {404: "Session not found or expired, or round not yet completed"}
     ),
 )
@@ -651,7 +662,7 @@ async def get_credential_status(
     "/sessions/{session_id}/result",
     response_model=SessionResultResponse,
     responses=error_responses(
-        _SESSION_ERRORS
+        _ATTEMPT_ERRORS
         | {
             400: "Session not completed",
             503: "Session storage or credential issuance is temporarily unavailable",
