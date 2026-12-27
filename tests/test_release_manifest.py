@@ -43,7 +43,7 @@ def test_release_manifest_records_artifact_hashes_and_policy(tmp_path: Path) -> 
         dist=dist,
         notes_path=Path("RELEASE_NOTES.md"),
         source_sha="a" * 40,
-        tag="v0.5.13",
+        tag="v0.5.14",
         output=output,
         release_body=body,
     )
@@ -54,7 +54,7 @@ def test_release_manifest_records_artifact_hashes_and_policy(tmp_path: Path) -> 
     assert manifest["artifacts"][0]["name"] == "mettle.whl"
     assert len(manifest["artifacts"][0]["sha256"]) == 64
     assert output.is_file()
-    assert body.read_text(encoding="utf-8").startswith("## [0.5.13]")
+    assert body.read_text(encoding="utf-8").startswith("## [0.5.14]")
 
 
 def test_release_manifest_rejects_tag_or_sha_drift(tmp_path: Path) -> None:
@@ -75,7 +75,7 @@ def test_release_manifest_rejects_tag_or_sha_drift(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="does not match"):
         build(source_sha="a" * 40, tag="v9.9.9")
     with pytest.raises(ValueError, match="source SHA"):
-        build(source_sha="short", tag="v0.5.13")
+        build(source_sha="short", tag="v0.5.14")
 
 
 def test_release_manifest_rebinds_final_distributions_to_receipts(
@@ -119,7 +119,7 @@ def test_release_manifest_rebinds_final_distributions_to_receipts(
             dist=dist,
             notes_path=Path("RELEASE_NOTES.md"),
             source_sha=source_sha,
-            tag="v0.5.13",
+            tag="v0.5.14",
             output=dist / "manifest.json",
             release_body=dist / "notes.md",
         )
@@ -136,7 +136,7 @@ def test_offline_assurance_rehearsal(tmp_path):
         "--source-sha",
         sha,
         "--tag",
-        "v0.5.13",
+        "v0.5.14",
     ]
     with pytest.raises(ValueError, match="missing assurance"):
         assurance_index(tmp_path, sha, required=True)

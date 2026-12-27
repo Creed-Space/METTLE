@@ -1,5 +1,34 @@
 # METTLE release notes
 
+## [0.5.14]
+
+### Credential schema
+
+Schema `1.1` is unchanged.
+
+### Suite policy
+
+Issuance continues under `2026-08-14`. Scoring, timing and thresholds
+are unchanged. The proposed `2026-12-26` rubric remains offline.
+
+### Public key changes
+
+No signing key or trust policy changes.
+
+### Compatibility
+
+The registry, stdio and HTTP identify the server as METTLE Reverse CAPTCHA.
+All eleven MCP tools and four browser tools have display titles. Existing
+operation names, inputs, effects and authorization requirements are unchanged.
+The [portable plugin](https://github.com/Creed-Space/METTLE/tree/v0.5.14/plugin)
+includes light and dark artwork, starter prompts and a pinned stdio launcher.
+
+### Known limitations
+
+Clients choose which display fields to show. The plugin needs `uvx` and
+network access. A screening result describes performance in one session
+and cannot establish identity or trustworthiness.
+
 ## [0.5.13]
 
 ### Credential schema

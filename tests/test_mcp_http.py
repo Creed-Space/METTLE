@@ -31,7 +31,7 @@ pytest.importorskip("starlette")
 pytest.importorskip("uvicorn")
 
 from mettle import _http, mcp_server  # noqa: E402
-from tests.test_mcp_server import EXPECTED_TOOLS  # noqa: E402
+from tests.test_mcp_server import EXPECTED_TOOLS, assert_mcp_branding  # noqa: E402
 
 
 TEST_BEARER = "mtl_" + "a" * 32
@@ -118,9 +118,10 @@ async def test_http_handshake_lists_tools():
                 url, http_client=authenticated_client
             ) as (read, write):
                 async with ClientSession(read, write) as session:
-                    await session.initialize()
+                    initialized = await session.initialize()
                     result = await session.list_tools()
 
+    assert_mcp_branding(initialized.server_info, result.tools)
     names = {t.name for t in result.tools}
     assert names == EXPECTED_TOOLS
     assert len(names) == 11
@@ -141,7 +142,7 @@ async def test_server_card_matches_canonical_tool_surface():
     assert response.status_code == 200
     assert response.headers["cache-control"] == "public, max-age=300"
     card = response.json()
-    assert card["serverInfo"] == {"name": "mettle", "version": "0.5.13"}
+    assert card["serverInfo"] == {"name": "mettle", "version": "0.5.14"}
     assert card["authentication"]["required"] is True
     assert card["authentication"]["schemes"][0]["scheme"] == "bearer"
     assert card["resources"] == []

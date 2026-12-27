@@ -1,8 +1,17 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Creed-Space/mettle-mcp",
-  "description": "Experimental reverse CAPTCHA with signed badges and credentials. Not proof of identity or substrate.",
-  "version": "0.5.13",
+  "title": "METTLE Reverse CAPTCHA",
+  "description": "Take a timed screening and review the result. A signed badge records a qualifying session.",
+  "websiteUrl": "https://mettle.sh/guide#mcp-integration",
+  "icons": [
+    {
+      "src": "https://mettle.sh/static/favicon-192.png",
+      "mimeType": "image/png",
+      "sizes": ["192x192"]
+    }
+  ],
+  "version": "0.5.14",
   "repository": {
     "url": "https://github.com/Creed-Space/METTLE",
     "source": "github"
@@ -11,7 +20,7 @@
     {
       "registryType": "pypi",
       "identifier": "mettle-verifier",
-      "version": "0.5.13",
+      "version": "0.5.14",
       "transport": {
         "type": "stdio"
       },
@@ -20,7 +29,7 @@
         {
           "type": "named",
           "name": "--with",
-          "value": "mettle-verifier[mcp]==0.5.13"
+          "value": "mettle-verifier[mcp]==0.5.14"
         }
       ]
     }
