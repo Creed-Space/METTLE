@@ -80,8 +80,10 @@ Relying services may use a current METTLE result as one supplemental input for r
 result in your MCP client. Start a quick screening when you're ready to
 answer. If a reply is interrupted, check session progress before resubmitting.
 
-The [portable plugin](https://github.com/Creed-Space/METTLE/tree/v0.5.14/plugin) includes light and dark logos, compact composer
-icons and starter prompts. It launches the registry package through `uvx`.
+The [plugin installation guide](https://github.com/Creed-Space/METTLE/tree/main/plugin)
+covers Codex, Claude Code, GitHub Copilot CLI and Cursor. You can also find METTLE in the
+[Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Creed-Space%2Fmettle-mcp/versions/latest)
+and [Glama](https://glama.ai/mcp/servers/Creed-Space/METTLE).
 Quick screenings work without an API key over stdio. Authenticated suites
 require a caller-owned key configured in the host. See the
 [MCP guide](https://mettle.sh/guide#mcp-integration) for setup.

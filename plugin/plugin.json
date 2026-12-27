@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "mettle",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Take a timed screening and review the result. A signed badge records a qualifying session.",
   "author": {
     "name": "Creed Space",

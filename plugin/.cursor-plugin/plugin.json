@@ -1,0 +1,12 @@
+{
+  "name": "mettle",
+  "displayName": "METTLE Reverse CAPTCHA",
+  "version": "0.1.1",
+  "description": "Take a timed screening and review the result. A signed badge records a qualifying session.",
+  "author": { "name": "Creed Space", "url": "https://creed.space" },
+  "homepage": "https://mettle.sh/guide#mcp-integration",
+  "repository": "https://github.com/Creed-Space/METTLE",
+  "license": "Apache-2.0",
+  "logo": "./assets/mark-light.svg",
+  "mcpServers": "./mcp.json"
+}

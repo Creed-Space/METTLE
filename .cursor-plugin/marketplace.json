@@ -1,0 +1,11 @@
+{
+  "name": "creed-space-mettle",
+  "owner": { "name": "Creed Space" },
+  "plugins": [
+    {
+      "name": "mettle",
+      "source": "plugin",
+      "description": "Take a timed screening and review the result. A signed badge records a qualifying session."
+    }
+  ]
+}

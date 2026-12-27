@@ -219,6 +219,46 @@ def test_mcp_plugin_artwork_and_launch_match_the_registry() -> None:
     }
 
 
+def test_repository_marketplaces_ship_the_same_plugin_and_server() -> None:
+    portable = json.loads(_read("plugin/plugin.json"))
+    registry = json.loads(_read("server.json"))
+    for host, artwork in (("claude", "icon"), ("cursor", "logo")):
+        catalog = json.loads(_read(f".{host}-plugin/marketplace.json"))
+        (entry,) = catalog["plugins"]
+        assert catalog["name"] == "creed-space-mettle"
+        assert entry["name"] == portable["name"]
+        assert entry["source"] in ("./plugin", "plugin")
+        manifest = json.loads(_read(f"plugin/.{host}-plugin/plugin.json"))
+        for key in ("name", "version", "author", "homepage", "license", "description"):
+            assert manifest[key] == portable[key]
+        assert manifest["displayName"] == registry["title"]
+        assert (
+            manifest[artwork]
+            == portable["extensions"]["com.openai"]["interface"]["logo"]
+        )
+
+    cursor = json.loads(_read("plugin/.cursor-plugin/plugin.json"))
+    assert cursor["mcpServers"] == "./mcp.json"
+    claude = json.loads(_read("plugin/.mcp.json"))["mcpServers"]["mettle"]
+    assert claude["command"] == "uv"
+    assert claude["args"][:5] == [
+        "run",
+        "--directory",
+        "${CLAUDE_PLUGIN_ROOT}",
+        "--project",
+        "${CLAUDE_PLUGIN_ROOT}",
+    ]
+    assert "--frozen" in claude["args"] and "--no-build" in claude["args"]
+    assert claude["args"][-1] == "${CLAUDE_PLUGIN_ROOT}/server.py"
+    assert (ROOT / "plugin/server.py").is_file()
+    project = tomllib.loads(_read("plugin/pyproject.toml"))["project"]
+    assert project["version"] == portable["version"]
+    assert project["dependencies"] == [f"mettle-verifier[mcp]=={registry['version']}"]
+    packages = tomllib.loads(_read("plugin/uv.lock"))["package"]
+    (server,) = [p for p in packages if p["name"] == "mettle-verifier"]
+    assert server["version"] == registry["version"] and server["wheels"]
+
+
 # ---------------------------------------------------------------------------
 # Explainer video: a published surface, held to the same standard as the pages.
 # ---------------------------------------------------------------------------
