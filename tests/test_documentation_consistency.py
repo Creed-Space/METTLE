@@ -137,7 +137,7 @@ def test_all_release_version_declarations_agree() -> None:
     openapi = json.loads(_read("docs/openapi-v1.json"))
     version = project["version"]
 
-    assert version == "0.5.13"
+    assert version == "0.5.14"
     assert len(server["description"]) <= 100
     assert (
         __version__
@@ -168,6 +168,55 @@ def test_mcp_surface_does_not_expose_an_automatic_solver() -> None:
     assert "substrate verification" not in server.lower()
     for surface in public_surfaces:
         assert "mettle_auto_verify" not in surface
+
+
+def test_mcp_plugin_artwork_and_launch_match_the_registry() -> None:
+    from xml.etree import ElementTree
+
+    registry = json.loads(_read("server.json"))
+    plugin = json.loads(_read("plugin/plugin.json"))
+    marketplace = json.loads(_read(".agents/plugins/marketplace.json"))
+    (entry,) = [
+        item for item in marketplace["plugins"] if item["name"] == plugin["name"]
+    ]
+    assert entry["source"] == {"source": "local", "path": "./plugin"}
+    assert entry["policy"]["installation"] == "AVAILABLE"
+    interface = plugin["extensions"]["com.openai"]["interface"]
+    assert interface["displayName"] == "METTLE"
+    assert registry["title"].startswith(interface["displayName"])
+    assert plugin["description"] == registry["description"]
+    assert plugin["homepage"] == registry["websiteUrl"] == interface["websiteURL"]
+    assert registry["websiteUrl"] == "https://mettle.sh/guide#mcp-integration"
+    assert 'id="mcp-integration"' in _read("static/docs.html")
+    (icon,) = registry["icons"]
+    assert icon["src"] == "https://mettle.sh/static/favicon-192.png"
+    png = (ROOT / icon["src"].removeprefix("https://mettle.sh/")).read_bytes()
+    assert png.startswith(b"\x89PNG\r\n\x1a\n") and icon["mimeType"] == "image/png"
+    width, height = (int.from_bytes(png[i : i + 4], "big") for i in (16, 20))
+    assert icon["sizes"] == [f"{width}x{height}"]
+
+    for kind in ("composerIcon", "logo"):
+        assert interface[kind] != interface[kind + "Dark"]
+        for suffix in ("", "Dark"):
+            asset = (ROOT / "plugin" / interface[kind + suffix]).resolve()
+            assert asset.parent == ROOT / "plugin/assets"
+            svg = ElementTree.parse(asset).getroot()
+            assert svg.tag == "{http://www.w3.org/2000/svg}svg"
+            assert svg.get("width") == svg.get("height")
+            assert interface["brandColor" + suffix].lower() in asset.read_text().lower()
+
+    (package,) = registry["packages"]
+    (extra,) = package["runtimeArguments"]
+    launch = json.loads(_read("plugin/mcp.json"))["mcpServers"]["mettle"]
+    assert launch == {
+        "type": package["transport"]["type"],
+        "command": package["runtimeHint"],
+        "args": [
+            extra["name"],
+            extra["value"],
+            f"{package['identifier']}@{package['version']}",
+        ],
+    }
 
 
 # ---------------------------------------------------------------------------

@@ -11,8 +11,10 @@ Covers:
 
 from __future__ import annotations
 
+import json
 import os
 import sys
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -52,6 +54,19 @@ EXPECTED_TOOLS = {
 # === stdio smoke test ===
 
 
+def assert_mcp_branding(info, tools):
+    """Both transports should identify the same server clients found in the registry."""
+    registry = json.loads((Path(__file__).parents[1] / "server.json").read_text())
+    wire = info.model_dump(mode="json", by_alias=True, exclude_none=True)
+    assert wire["name"] == "mettle"
+    for field in ("title", "description", "websiteUrl", "icons", "version"):
+        assert wire[field] == registry[field]
+    assert len({tool.title for tool in tools}) == len(EXPECTED_TOOLS)
+    for tool in tools:
+        assert tool.title and "_" not in tool.title
+        assert tool.icons == info.icons
+
+
 @pytest.mark.asyncio
 async def test_stdio_server_lists_tools():
     """Spawn the server over stdio and assert the advertised tool names."""
@@ -66,10 +81,11 @@ async def test_stdio_server_lists_tools():
 
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
-            await session.initialize()
+            initialized = await session.initialize()
             result = await session.list_tools()
 
     assert {t.name for t in result.tools} == EXPECTED_TOOLS
+    assert_mcp_branding(initialized.server_info, result.tools)
 
 
 # === per-session auth path ===

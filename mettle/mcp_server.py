@@ -32,6 +32,7 @@ from mcp.types import (
     CallToolRequestParams,
     CallToolResult,
     ContentBlock,
+    Icon,
     ListToolsResult,
     PaginatedRequestParams,
     Tool,
@@ -205,6 +206,15 @@ def _session_profile(arguments: dict[str, Any], session_id: str) -> str:
 
 # === MCP Tools ===
 
+MCP_TITLE = "METTLE Reverse CAPTCHA"
+MCP_DESCRIPTION = "Take a timed screening and review the result. A signed badge records a qualifying session."
+MCP_GUIDE = "https://mettle.sh/guide#mcp-integration"
+MCP_ICON = Icon(
+    src="https://mettle.sh/static/favicon-192.png",
+    mime_type="image/png",
+    sizes=["192x192"],
+)
+
 
 def _annotations(
     *,
@@ -227,6 +237,8 @@ async def list_tools() -> list[Tool]:
     return [
         Tool(
             name="mettle_start_session",
+            title="Start a quick screening",
+            icons=[MCP_ICON],
             description=(
                 "Start a METTLE quick screening session: a short run of timed "
                 "challenges that the server scores against a pass threshold. "
@@ -255,6 +267,8 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="mettle_answer_challenge",
+            title="Submit a challenge answer",
+            icons=[MCP_ICON],
             description=(
                 "Submit the current quick challenge answer and return its receipt, "
                 "the next snapshot, and valid next actions."
@@ -280,6 +294,8 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="mettle_get_result",
+            title="Review a quick screening",
+            icons=[MCP_ICON],
             description=(
                 "Read a completed quick-session result: whether the timed-challenge "
                 "pass threshold was met, the tier, and a signed, time-limited badge "
@@ -312,6 +328,8 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="mettle_list_suites",
+            title="Browse screening suites",
+            icons=[MCP_ICON],
             description="List authenticated METTLE suites and their availability.",
             input_schema={
                 "type": "object",
@@ -325,6 +343,8 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="mettle_start_v2_session",
+            title="Start a suite session",
+            icons=[MCP_ICON],
             description=(
                 "Start an authenticated suite session. Responses to llm-dynamic "
                 "leave METTLE only after explicit acknowledgment."
@@ -357,6 +377,8 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="mettle_verify_suite",
+            title="Submit suite answers",
+            icons=[MCP_ICON],
             description=(
                 "Submit one single-shot suite and return the result plus current "
                 "session snapshot. Each suite's challenge data has an "
@@ -388,6 +410,8 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="mettle_get_v2_result",
+            title="Review suite results",
+            icons=[MCP_ICON],
             description=(
                 "Read the terminal authenticated result and optional signed VCP "
                 "credential or evidence receipt. Under the current suite policy the "
@@ -411,6 +435,8 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="mettle_get_session",
+            title="Check session progress",
+            icons=[MCP_ICON],
             description=(
                 "Inspect a quick or authenticated session using its non-secret "
                 "handle. Use it to recover after a lost response: a quick session "
@@ -440,6 +466,8 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="mettle_cancel_session",
+            title="Cancel a suite session",
+            icons=[MCP_ICON],
             description=(
                 "Cancel an active authenticated session and return its terminal "
                 "snapshot. Quick-session cancellation is not currently supported."
@@ -459,6 +487,8 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="mettle_submit_round",
+            title="Submit a reasoning round",
+            icons=[MCP_ICON],
             description=(
                 "Submit one novel-reasoning round and return bounded feedback, the "
                 "next round data, and the current session snapshot. Put one entry "
@@ -489,6 +519,8 @@ async def list_tools() -> list[Tool]:
         ),
         Tool(
             name="mettle_get_round_feedback",
+            title="Read round feedback",
+            icons=[MCP_ICON],
             description=(
                 "Read the recorded feedback for one completed novel-reasoning round. "
                 "For the latest round of an open session it also returns "
@@ -977,6 +1009,10 @@ async def _handle_call_tool(
 server: Server[Any] = Server(
     "mettle",
     version=__version__,
+    title=MCP_TITLE,
+    description=MCP_DESCRIPTION,
+    website_url=MCP_GUIDE,
+    icons=[MCP_ICON],
     on_list_tools=_handle_list_tools,
     on_call_tool=_handle_call_tool,
 )

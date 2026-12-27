@@ -1,0 +1,50 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mettle",
+  "version": "0.1.0",
+  "description": "Take a timed screening and review the result. A signed badge records a qualifying session.",
+  "author": {
+    "name": "Creed Space",
+    "url": "https://creed.space"
+  },
+  "homepage": "https://mettle.sh/guide#mcp-integration",
+  "repository": "https://github.com/Creed-Space/METTLE",
+  "license": "Apache-2.0",
+  "keywords": [
+    "reverse-captcha",
+    "screening",
+    "credentials",
+    "mettle"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "METTLE",
+        "shortDescription": "Take a timed reverse CAPTCHA",
+        "longDescription": "Take a quick screening, follow each challenge and review your results. If a reply gets lost, check what the server recorded before sending another answer.\n\nWith a configured API key, choose individual suites or work through a reasoning problem over several rounds. Review the feedback and any signed credential you earned.\n\nMETTLE records answers and timing. A pass describes performance in one session and cannot establish identity or trustworthiness.",
+        "developerName": "Creed Space",
+        "category": "Developer Tools",
+        "capabilities": [
+          "Take a quick screening",
+          "Resume an interrupted session",
+          "Explore challenge suites",
+          "Review results and signed credentials"
+        ],
+        "websiteURL": "https://mettle.sh/guide#mcp-integration",
+        "supportURL": "https://github.com/Creed-Space/METTLE/issues",
+        "privacyPolicyURL": "https://github.com/Creed-Space/METTLE/blob/main/docs/PRIVACY_RETENTION.md",
+        "defaultPrompt": [
+          "Start a basic METTLE screening and show me the first challenge.",
+          "Check where my METTLE session stopped without sending another answer.",
+          "Help me interpret my result and what my badge means."
+        ],
+        "brandColor": "#086760",
+        "brandColorDark": "#60E5D1",
+        "composerIcon": "./assets/composer-light.svg",
+        "composerIconDark": "./assets/composer-dark.svg",
+        "logo": "./assets/mark-light.svg",
+        "logoDark": "./assets/mark-dark.svg"
+      }
+    }
+  }
+}

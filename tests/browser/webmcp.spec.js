@@ -32,6 +32,9 @@ test('browser tools run a whole screening without revealing the session token', 
     'mettle_start_verification', 'mettle_answer_challenge', 'mettle_get_result', 'mettle_verify_badge',
   ]);
   // Reading a result can issue the badge, so a host must not treat it as a pure read.
+  expect(await page.evaluate(() => Object.values(window.hostTools).map(tool => tool.title))).toEqual([
+    'Start a quick screening', 'Submit a challenge answer', 'Review a quick screening', 'Check a signed badge',
+  ]);
   expect(await page.evaluate(() => window.hostTools.mettle_get_result.annotations.readOnlyHint)).toBe(false);
 
   const replies = [await call(page, 'mettle_start_verification', { difficulty: 'basic' })];

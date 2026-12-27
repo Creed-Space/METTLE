@@ -12,9 +12,9 @@ The public quick screening API issues Bronze badges to qualifying basic sessions
 
 **Website:** [mettle.sh](https://mettle.sh) | **Guide and API:** [mettle.sh/guide](https://mettle.sh/guide) | **OpenAPI:** [docs/openapi-v1.json](docs/openapi-v1.json) | **License:** Apache 2.0
 
-**Version 0.5.13** retains the `2026-08-14` issuance policy used by
-0.5.12. It fixes timing measurements and lets clients recover committed
-verdicts after a lost response. Suites 2 and 3 still score squared forecast
+**Version 0.5.14** adds the METTLE Witnessed Flame and human-readable
+tool names to MCP clients. It preserves the timing and recovery changes
+in 0.5.13 and the `2026-08-14` issuance policy. Suites 2 and 3 score squared forecast
 errors against smoothed targets of 0.99 for true claims and 0.01 for false
 claims. Suite 10 retains its weighted scoring rule.
 
@@ -63,7 +63,7 @@ METTLE raises the cost of replay and canned answers through procedural generatio
 The issuer signs a bounded claim: one METTLE session met the stated policy at the stated tier and time. Public quick-session `entity_id` values remain self-asserted and are marked that way inside the badge. Neither a badge nor a VCP credential asserts consciousness, safety, governance, or a legal identity.
 
 Portable Ed25519 acceptance requires schema `1.1`, a supported policy and a
-fresh issuer-signed good status receipt. The 0.5.13 verifier accepts both
+fresh issuer-signed good status receipt. The 0.5.14 verifier accepts both
 `2026-12-26` and `2026-08-14` under each receipt's original validity limits.
 Retired, missing and unknown versions fail closed. Presence credentials are
 proof-of-possession credentials rather than portable bearers, so they require a
@@ -73,6 +73,18 @@ verifiers.
 Relying services may use a current METTLE result as one supplemental input for research or low-risk sandbox policy. They must not use it alone to establish identity, admit a counterparty, authorize trading or deployment, grant privileged access, or make another high-impact decision.
 
 ## MCP Server
+
+<img src="https://mettle.sh/static/favicon-192.png" width="64" height="64" alt="METTLE Witnessed Flame">
+
+**METTLE Reverse CAPTCHA** lets you take a timed screening and inspect each
+result in your MCP client. Start a quick screening when you're ready to
+answer. If a reply is interrupted, check session progress before resubmitting.
+
+The [portable plugin](https://github.com/Creed-Space/METTLE/tree/v0.5.14/plugin) includes light and dark logos, compact composer
+icons and starter prompts. It launches the registry package through `uvx`.
+Quick screenings work without an API key over stdio. Authenticated suites
+require a caller-owned key configured in the host. See the
+[MCP guide](https://mettle.sh/guide#mcp-integration) for setup.
 
 | Tool | Description |
 |------|-------------|
@@ -94,9 +106,9 @@ export METTLE_API_URL=https://mettle.sh/api
 mettle-mcp
 ```
 
-The 0.5.13 [registry record](server.json) requests
-`uvx --with 'mettle-verifier[mcp]==0.5.13' mettle-verifier@0.5.13`.
-This requires the new `mettle-verifier` command alias in the 0.5.13 wheel.
+The 0.5.14 [registry record](server.json) requests
+`uvx --with 'mettle-verifier[mcp]==0.5.14' mettle-verifier@0.5.14`.
+The `mettle-verifier` command alias was introduced in 0.5.13.
 For 0.5.12, use `mettle-mcp` as shown above.
 
 `METTLE_API_URL` must use `https://` unless it points at your own computer, because

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "mettle": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "--with",
+        "mettle-verifier[mcp]==0.5.14",
+        "mettle-verifier@0.5.14"
+      ]
+    }
+  }
+}

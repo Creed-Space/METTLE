@@ -1,0 +1,20 @@
+{
+  "name": "mettle-local",
+  "interface": {
+    "displayName": "METTLE by Creed Space"
+  },
+  "plugins": [
+    {
+      "name": "mettle",
+      "source": {
+        "source": "local",
+        "path": "./plugin"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}

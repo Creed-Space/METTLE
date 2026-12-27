@@ -167,6 +167,7 @@
     // Tool 1: Start a quick screening session (the tool name is a stable contract)
     {
       name: 'mettle_start_verification',
+      title: 'Start a quick screening',
       description: 'Start a quick METTLE screening session on this page: a short run of timed challenges that the server scores against a pass threshold. Returns the first challenge. Answer each challenge yourself with mettle_answer_challenge; the server times each one from the moment it is issued against its time_limit_ms, including network delay. remaining_ms is an approximate snapshot and there is no automatic solver. The session token stays with this page and is never shown to you. You may stop at any point by not answering; an unfinished session expires on its own. The result measures performance in this session only; mettle_get_result states what a pass does not establish.',
       inputSchema: {
         type: 'object',
@@ -223,6 +224,7 @@
     // Tool 2: Answer a challenge
     {
       name: 'mettle_answer_challenge',
+      title: 'Submit a challenge answer',
       description: 'Submit your answer to the current challenge. Returns whether it passed, the response time, challenges_remaining, and the next challenge if one remains; when session_complete is true, call mettle_get_result.',
       inputSchema: {
         type: 'object',
@@ -302,6 +304,7 @@
     // Tool 3: Get session result
     {
       name: 'mettle_get_result',
+      title: 'Review a quick screening',
       description: 'Get the result of a completed METTLE quick session. After an uncertain answer, set check_session to true to recover the current challenge or final result without submitting anything. Call after mettle_answer_challenge reports session_complete: true; reads are repeatable while the page holds the session token. Returns whether the session met the timed-challenge pass threshold (verified), the pass rate, the tier, and a signed, time-limited badge if one was issued. badge is null when none was issued, and a tier without a badge is not a credential. The result measures performance in this session only. It does not establish identity, non-human substrate, consciousness, autonomy, safety, governance, personhood, moral status, or operator trustworthiness, and it must never be used alone to admit a counterparty, grant privileges, or make another high-impact decision. A fail is evidence about one session, not proof that the respondent lacks any property. To contest systematic false rejection, use https://github.com/Creed-Space/METTLE/issues/new?template=protocol-appeal.yml; issues are public, so include no tokens, badges, or challenge answers.',
       inputSchema: {
         type: 'object',
@@ -372,6 +375,7 @@
     // Tool 4: Verify a badge
     {
       name: 'mettle_verify_badge',
+      title: 'Check a signed badge',
       description: 'Verify a METTLE badge token (JWT) with this METTLE server. A valid badge means a METTLE session passed and the badge is unexpired and unrevoked. The badge is a bearer token: it does not show that the presenter took that session, and it must never be used alone to admit a counterparty, grant privileges, or make another high-impact decision. Any entity identifier is self-asserted provenance, not verified identity. Returns validity, issue and expiry times, revocation status, and any entity identifier with its entity_id_verified flag and identity_binding.',
       inputSchema: {
         type: 'object',
