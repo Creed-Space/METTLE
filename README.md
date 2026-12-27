@@ -1,5 +1,7 @@
 # METTLE
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-creed-space-mettle-492defca/badge.svg)](https://www.tensorblock.co/mcp/servers/github-creed-space-mettle-492defca)
+
 <!-- mcp-name: io.github.Creed-Space/mettle-mcp -->
 
 **Machine Evaluation Through Turing-inverse Logic Examination**
