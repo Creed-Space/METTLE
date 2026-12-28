@@ -8,7 +8,7 @@
 # Only the `mcp` extra is installed: the FastAPI application stack in
 # requirements.txt (redis, postgres, anthropic, ...) belongs to the hosted
 # mettle.sh API, not to this client. The MCP server talks to that API over HTTPS.
-FROM python:3.12.14-slim-trixie@sha256:dd29372629eeba2dd003fd9e9d35a5b8236c44727875a0364254b5127af88e65
+FROM python:3.15.3-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 
 WORKDIR /app
 
