@@ -6,7 +6,7 @@
     {
       "name": "mettle",
       "source": "./plugin",
-      "description": "Take a timed screening and review the result. A signed badge records a qualifying session."
+      "description": "Compare agent performance before and after prompt or model changes. Detect timing regressions, flag incompatible screening conditions and produce privacy-conscious evaluation reports in Copilot."
     }
   ]
 }

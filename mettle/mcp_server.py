@@ -207,7 +207,7 @@ def _session_profile(arguments: dict[str, Any], session_id: str) -> str:
 # === MCP Tools ===
 
 MCP_TITLE = "METTLE Reverse CAPTCHA"
-MCP_DESCRIPTION = "Take a timed screening and review the result. A signed badge records a qualifying session."
+MCP_DESCRIPTION = "Compare agent performance before and after prompt or model changes with timed screenings."
 MCP_GUIDE = "https://mettle.sh/guide#mcp-integration"
 MCP_ICON = Icon(
     src="https://mettle.sh/static/favicon-192.png",

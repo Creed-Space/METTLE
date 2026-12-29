@@ -1,0 +1,8 @@
+{
+  "kind": "quick_diagnostics_v1",
+  "rounds": [
+    {"type": "speed_math", "passed": true, "content_correct": true, "timing": "on_time", "response_time_ms": 2100, "time_limit_ms": 2500, "headroom_ms": 400, "submission": "answered"},
+    {"type": "token_prediction", "passed": false, "content_correct": false, "timing": "on_time", "response_time_ms": 1600, "time_limit_ms": 2000, "headroom_ms": 400, "submission": "answered"},
+    {"type": "instruction_following", "passed": true, "content_correct": true, "timing": "on_time", "response_time_ms": 2500, "time_limit_ms": 3000, "headroom_ms": 500, "submission": "answered"}
+  ]
+}

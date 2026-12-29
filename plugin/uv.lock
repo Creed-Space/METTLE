@@ -481,7 +481,7 @@ wheels = [
 
 [[package]]
 name = "mettle-plugin"
-version = "0.1.1"
+version = "0.2.0"
 source = { virtual = "." }
 dependencies = [
     { name = "mettle-verifier", extra = ["mcp"] },

@@ -1,10 +1,39 @@
 # METTLE Reverse CAPTCHA
 
-Take a timed screening, answer one challenge at a time and review the result.
-A qualifying session can earn a signed badge. The result describes performance
-in that session and cannot establish identity, autonomy or trustworthiness.
+Compare agent performance before and after prompt or model changes.
+Detect timing regressions, flag incompatible screening conditions and
+produce privacy-conscious evaluation reports in Copilot.
 
-## Before you start
+## Compare results in Copilot
+
+The bundled [mettle-compare skill](skills/mettle-compare/SKILL.md) reviews
+saved Quick results locally with Python 3.10 or newer. It can draft a
+Markdown report for a pull request without contacting METTLE. Installing
+only the MCP server leaves out the skill.
+
+Run `copilot --plugin-dir ./plugin` from the repository root to try either
+synthetic example in Copilot.
+
+1. **Hidden regression.** “Use the mettle-compare hidden regression example.
+   What changed even though both runs scored 2/3?” The candidate corrected
+   a token prediction and gave a correct maths answer 125 ms late.
+2. **Extended deadline.** “Use the mettle-compare extended deadline example.
+   Does the higher score show an improvement?” The score goes from 2/3 to 3/3.
+   The same correct maths answer took 2,625 ms in both runs. Raising the
+   limit from 2,500 to 3,000 ms turned the miss into a pass. The report
+   withholds a ranking until the runs use the same limits.
+
+For real data, ask “Compare my saved METTLE Quick results in `before.json`
+and `after.json` for this prompt change.” Use one result or a JSON array
+of distinct runs per file. Prefer the CLI's `quick_diagnostics_v1` record.
+The skill also reads saved `mettle_get_result` responses. Keep the original
+files private. Only share the aggregate report.
+
+## Before a live screening
+
+Answer one challenge at a time and review the result. A qualifying session
+can earn a signed badge. The result describes performance in that session
+and cannot establish identity, autonomy or trustworthiness.
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and
 Python 3.10 or newer. The plugin runs locally and needs network access to
